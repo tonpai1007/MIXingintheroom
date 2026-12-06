@@ -1,0 +1,125 @@
+"""Track library: download from YouTube via yt-dlp and manage local files.
+
+Track metadata is indexed in SQLite (see db.py); the wav files and the raw
+analysis cache stay on disk.
+"""
+import json
+import re
+import subprocess
+import uuid
+from pathlib import Path
+
+import imageio_ffmpeg
+
+import db
+
+LIBRARY = Path(__file__).resolve().parent.parent / "library"
+LIBRARY.mkdir(parents=True, exist_ok=True)
+
+# Bundled ffmpeg binary (imageio-ffmpeg ships ffmpeg only, no ffprobe).
+FFMPEG = imageio_ffmpeg.get_ffmpeg_exe()
+
+
+class DownloadError(Exception):
+    pass
+
+
+def download(url: str) -> dict:
+    """Download best audio from `url`, convert to mono wav, return metadata."""
+    if not re.match(r"^https?://", url):
+        raise DownloadError("URL must start with http(s)://")
+
+    track_id = uuid.uuid4().hex[:12]
+    out_template = str(LIBRARY / f"{track_id}.%(ext)s")
+    wav_path = LIBRARY / f"{track_id}.wav"
+
+    # Step 1: download best audio and write metadata json (no postprocessing).
+    cmd = [
+        "python", "-m", "yt_dlp",
+        "--no-update", "--no-playlist",
+        "-f", "bestaudio/best",
+        "--write-info-json",
+        "--js-runtimes", "node",
+        "-o", out_template,
+        url,
+    ]
+    try:
+        proc = subprocess.run(cmd, capture_output=True, text=True, timeout=600)
+    except subprocess.TimeoutExpired as e:
+        raise DownloadError("Download timed out") from e
+
+    if proc.returncode != 0:
+        raise DownloadError(proc.stderr.strip()[-500:] or "yt-dlp failed")
+
+    # Find the downloaded media file (any ext) for this id.
+    media = next((f for f in LIBRARY.glob(f"{track_id}.*")
+                  if f.suffix not in (".json", ".part")), None)
+    if media is None:
+        raise DownloadError("Download produced no file")
+
+    # Read metadata from the info json.
+    info_path = LIBRARY / f"{track_id}.info.json"
+    meta = {}
+    if info_path.exists():
+        try:
+            meta = json.loads(info_path.read_text(encoding="utf-8"))
+        except (json.JSONDecodeError, OSError):
+            meta = {}
+        info_path.unlink(missing_ok=True)
+
+    # Step 2: convert to mono 44.1k wav with ffmpeg.
+    conv = subprocess.run(
+        [FFMPEG, "-y", "-loglevel", "error", "-i", str(media),
+         "-ac", "1", "-ar", "44100", str(wav_path)],
+        capture_output=True, text=True, timeout=300,
+    )
+    media.unlink(missing_ok=True)
+    if conv.returncode != 0 or not wav_path.exists():
+        raise DownloadError(conv.stderr.strip()[-500:] or "ffmpeg conversion failed")
+
+    return {
+        "id": track_id,
+        "title": meta.get("title", "Unknown"),
+        "uploader": meta.get("uploader", ""),
+        "artist": meta.get("artist") or meta.get("creator") or "",
+        "album": meta.get("album", ""),
+        "year": str(meta.get("release_year") or ""),
+        "duration": float(meta.get("duration") or 0),
+        "file": wav_path.name,
+    }
+
+
+def track_path(track_id: str) -> Path:
+    # Prevent path traversal.
+    if not re.match(r"^[\w-]+$", track_id):
+        raise DownloadError("Invalid track id")
+    p = LIBRARY / f"{track_id}.wav"
+    if not p.exists():
+        raise DownloadError("Track not found")
+    return p
+
+
+def list_tracks(q: str | None = None, sort: str = "title") -> list[dict]:
+    return db.list_tracks(q=q, sort=sort)
+
+
+def get_track(track_id: str) -> dict | None:
+    return db.get_track(track_id)
+
+
+def save_meta(track: dict) -> None:
+    db.upsert_track(track)
+
+
+def update_meta(track_id: str, **fields) -> dict | None:
+    return db.update_meta(track_id, **fields)
+
+
+def set_analysis(track_id: str, bpm, key: str, camelot: str | None, version: int) -> None:
+    db.set_analysis(track_id, bpm, key, camelot, version)
+
+
+def delete_track(track_id: str) -> None:
+    for f in LIBRARY.glob(f"{track_id}.*"):
+        f.unlink(missing_ok=True)
+    db.delete_track(track_id)

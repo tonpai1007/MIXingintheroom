@@ -1,0 +1,181 @@
+"""FastAPI backend for the djay-style YouTube DJ web app."""
+import mimetypes
+import shutil
+from pathlib import Path
+
+from fastapi import FastAPI, HTTPException
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import FileResponse
+from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel
+
+import analysis
+import db
+import harmonic
+import jobs
+import library
+import metadata
+import stems
+
+mimetypes.add_type("font/woff2", ".woff2")
+
+app = FastAPI(title="YouTube DJ Backend")
+app.add_middleware(
+    CORSMiddleware, allow_origins=["*"], allow_methods=["*"], allow_headers=["*"],
+)
+
+# Heavy jobs run on the queue worker (one at a time); see jobs.py.
+jobs.register("separate", stems.separate)
+jobs.start()
+
+
+@app.middleware("http")
+async def cache_headers(request, call_next):
+    """Cache hashed Vite assets forever; never cache HTML or the worklet."""
+    response = await call_next(request)
+    path = request.url.path
+    if path.startswith(("/assets/", "/fonts/")):
+        response.headers["Cache-Control"] = "public, max-age=31536000, immutable"
+    elif path == "/" or path.endswith(".html") or path == "/keylock-worklet.js":
+        response.headers["Cache-Control"] = "no-cache"
+    return response
+
+
+class DownloadIn(BaseModel):
+    url: str
+
+
+@app.get("/api/health")
+def get_health():
+    return {
+        "status": "ok",
+        "tracks": db.count_tracks(),
+        "node": shutil.which("node") is not None,
+        "ffmpeg": Path(library.FFMPEG).exists(),
+        "analysis_version": analysis.ANALYSIS_VERSION,
+    }
+
+
+@app.get("/api/tracks")
+def get_tracks(q: str | None = None, sort: str = "title"):
+    return library.list_tracks(q=q, sort=sort)
+
+
+@app.post("/api/download")
+def post_download(body: DownloadIn):
+    try:
+        track = library.download(body.url)
+    except library.DownloadError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    library.save_meta(track)
+    return track
+
+
+@app.post("/api/analyze/{track_id}")
+def post_analyze(track_id: str):
+    try:
+        path = library.track_path(track_id)
+    except library.DownloadError as e:
+        raise HTTPException(status_code=404, detail=str(e))
+    cached = analysis.load_cached(path)
+    if cached:
+        result = cached
+    else:
+        try:
+            result = analysis.analyze(path)
+        except Exception as e:  # librosa can fail on odd files
+            raise HTTPException(status_code=500, detail=f"Analysis failed: {e}")
+        analysis.save_cached(path, result)
+    camelot = harmonic.to_camelot(result.get("key", ""))
+    library.set_analysis(
+        track_id, result.get("bpm"), result.get("key", ""), camelot,
+        result.get("version", 0),
+    )
+    return {**result, "camelot": camelot}
+
+
+@app.get("/api/waveform/{track_id}")
+def get_waveform(track_id: str):
+    try:
+        path = library.track_path(track_id)
+    except library.DownloadError as e:
+        raise HTTPException(status_code=404, detail=str(e))
+    return {"waveform": analysis.waveform(path)}
+
+
+@app.get("/api/audio/{track_id}")
+def get_audio(track_id: str):
+    try:
+        path = library.track_path(track_id)
+    except library.DownloadError as e:
+        raise HTTPException(status_code=404, detail=str(e))
+    return FileResponse(path, media_type="audio/wav")
+
+
+@app.post("/api/separate/{track_id}")
+def post_separate(track_id: str):
+    """Queue Demucs separation and return the job (poll /api/jobs/{id})."""
+    try:
+        library.track_path(track_id)
+    except library.DownloadError as e:
+        raise HTTPException(status_code=404, detail=str(e))
+    return jobs.enqueue(track_id, "separate")
+
+
+@app.get("/api/jobs/{job_id}")
+def get_job(job_id: str):
+    job = jobs.get(job_id)
+    if not job:
+        raise HTTPException(status_code=404, detail="Job not found")
+    return job
+
+
+@app.get("/api/stems/{track_id}/{stem}.wav")
+def get_stem(track_id: str, stem: str):
+    try:
+        path = stems.stem_path(track_id, stem)
+    except library.DownloadError as e:
+        raise HTTPException(status_code=404, detail=str(e))
+    return FileResponse(path, media_type="audio/wav")
+
+
+@app.post("/api/enrich/{track_id}")
+def post_enrich(track_id: str):
+    """Look up canonical title/artist/album/year on MusicBrainz."""
+    track = library.get_track(track_id)
+    if not track:
+        raise HTTPException(status_code=404, detail="Track not found")
+    title = track.get("title") or ""
+    artist = track.get("artist") or ""
+    try:
+        found = metadata.search(title, artist)
+    except Exception as e:
+        raise HTTPException(status_code=502, detail=f"MusicBrainz lookup failed: {e}")
+    if not found:
+        raise HTTPException(status_code=404, detail="No MusicBrainz match found")
+    updated = library.update_meta(
+        track_id,
+        title=found["title"] or title,
+        artist=found["artist"],
+        album=found["album"],
+        year=found["year"],
+        mbid=found["mbid"],
+    )
+    return updated
+
+
+@app.delete("/api/tracks/{track_id}")
+def del_track(track_id: str):
+    try:
+        library.track_path(track_id)
+    except library.DownloadError as e:
+        raise HTTPException(status_code=404, detail=str(e))
+    library.delete_track(track_id)
+    stems.delete_stems(track_id)
+    return {"ok": True}
+
+
+# Serve the built frontend if it exists.
+FRONTEND_DIST = Path(__file__).resolve().parent.parent / "frontend" / "dist"
+if FRONTEND_DIST.exists():
+    app.mount("/", StaticFiles(directory=str(FRONTEND_DIST), html=True), name="frontend")
