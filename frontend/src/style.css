@@ -410,6 +410,12 @@ select:focus {
   white-space: nowrap;
   font-weight: 600;
   letter-spacing: 0.02em;
+  cursor: pointer;
+}
+.track-file {
+  display: block;
+  font: 10px var(--mono);
+  color: var(--muted);
 }
 .track-sub {
   color: var(--muted);
@@ -905,6 +911,7 @@ button.rec { animation: recpulse 1.15s ease-in-out infinite; }
 }
 .stage > .deck,
 .stage > .mixer { margin-bottom: 0; }
+.automix-cue { font: 10px var(--mono); letter-spacing: 0.18em; text-transform: uppercase; color: var(--accent2); padding: 0 0 6px; }
 .deck-a { grid-area: a; }
 .deck-b { grid-area: b; }
 .mixer { grid-area: m; }

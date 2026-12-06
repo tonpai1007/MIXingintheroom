@@ -127,7 +127,7 @@ function LiveWave({ deck, peaks, duration, beats, onSeek, children }) {
   );
 }
 
-function DeckView({ index, deck, analysis, waveform, active, onActivate, onAnalyze, onSync, hotCues, setHotCues, onSeparate, separating, stemNames, stemMix, onStem, onStemVolume, eq, onEq, onRate }) {
+function DeckView({ index, deck, analysis, waveform, active, onActivate, onAnalyze, onSync, hotCues, setHotCues, onSeparate, separating, stemNames, stemMix, onStem, onStemVolume, eq, onEq, onRate, autoMixTo }) {
   const [, force] = useState((x) => x + 1);
   const [fx, setFx] = useState({ filter: 0, echo: 0 });
   const dur = deck.duration || analysis?.duration || 1;
@@ -152,6 +152,9 @@ function DeckView({ index, deck, analysis, waveform, active, onActivate, onAnaly
         </span>
         <button className="deck-analyze" onClick={onAnalyze} disabled={!hasTrack}>Analyze</button>
       </div>
+      {autoMixTo === index && (
+        <div className="automix-cue">AUTOMIX → deck {index === 0 ? "B" : "A"}</div>
+      )}
       <LiveWave
         deck={deck}
         peaks={waveform}
@@ -379,6 +382,7 @@ export default function App() {
   const [wheelKey, setWheelKey] = useState(null);
   const [separating, setSeparating] = useState([false, false]);
   const [autoMixing, setAutoMixing] = useState(false);
+  const [autoMixTo, setAutoMixTo] = useState(null);
   const [midi, setMidi] = useState({ status: "off", inputs: [] });
   const [linked, setLinked] = useState(false);
   const [dual, setDual] = useState(false);
@@ -436,12 +440,13 @@ export default function App() {
     automixRef.current = new AutoMix(
       ctx, [dL, dR], [gL, gR],
       (v) => setCross(v),
-      ({ harmonic, targetBpm }) => {
+      ({ harmonic, targetBpm, to }) => {
+        setAutoMixTo(to);
         setBusy(harmonic
           ? `AutoMix: harmonic, syncing to ${targetBpm.toFixed(1)} BPM`
           : `AutoMix: keys not compatible — syncing to ${targetBpm.toFixed(1)} BPM anyway`);
       },
-      () => { setAutoMixing(false); setBusy(""); }
+      () => { setAutoMixing(false); setAutoMixTo(null); setBusy(""); }
     );
 
     midiRef.current = new MidiManager((action, value) => handleMidi(action, value), (s) => setMidi(s));
@@ -889,6 +894,7 @@ export default function App() {
       onRate={(rate) => setRateFor(i, rate)}
       onEq={(band, value) => setEqFor(i, band, value)}
       eq={eqs[i]}
+      autoMixTo={autoMixTo}
       hotCues={cues[i]}
       setHotCues={(c) => {
         setCues((s) => s.map((x, j) => (j === i ? c : x)));
@@ -967,10 +973,11 @@ export default function App() {
           {visibleTracks.map((t) => (
             <li key={t.id} className={loadedIds.has(t.id) ? "loaded" : ""}>
               <div className="track-main">
-                <span className="track-title" title={t.title || t.id}>{t.title || t.id}</span>
+                <span className="track-title" title={t.title || t.id} onClick={() => loadTrack(t, activeDeck)}>{t.title || t.id}</span>
                 {(t.artist || t.uploader) && (
                   <span className="track-sub">{t.artist || t.uploader}{t.album ? ` · ${t.album}` : ""}</span>
                 )}
+                {t.file ? <span className="track-file">{t.file}</span> : null}
               </div>
               <div className="track-tags">
                 {loadedIds.has(t.id) && <span className="badge deck">loaded</span>}
