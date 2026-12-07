@@ -39,7 +39,7 @@ export default function DeckView({ index, deck, analysis, waveform, active, onAc
         {!hasTrack && (
           <div className="deck-empty">
             <span>No track loaded</span>
-            <em>Choose a track from the library above</em>
+            <em>Choose a track from the library</em>
           </div>
         )}
       </LiveWave>

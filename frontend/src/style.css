@@ -21,6 +21,7 @@
 }
 
 :root {
+  color-scheme: dark;
   --hue-a: 322;
   --hue-b: 186;
   --bg: #04050a;
@@ -1489,8 +1490,13 @@ input[type="range"]:disabled { opacity: 0.3; cursor: not-allowed; }
   .deck-switcher { display: flex; }
   .stage.single-deck { grid-template-areas: "a" "m"; }
   .stage.single-deck .deck-b { grid-area: a; }
+  /* Dense pro controls still need a finger-sized target on touch screens. */
+  .app button { min-height: 38px; }
+  .toast button { min-height: 0; }
   .track-actions button,
   .deck-switcher button,
   .utility-row button { min-height: 40px; }
+  /* The audio-reactive meter is decoration; the header stays compact on phones. */
+  .vibe { display: none; }
 }
 
