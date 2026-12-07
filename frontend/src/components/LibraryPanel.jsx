@@ -16,6 +16,7 @@ export default function LibraryPanel({
   fmtSize,
   loadTrack,
   downloadLocal,
+  redownloadTrack,
   enrichTrack,
   removeTrack,
 }) {
@@ -60,6 +61,7 @@ export default function LibraryPanel({
               </div>
               <div className="track-tags">
                 {loadedIds.has(t.id) && <span className="badge deck">loaded</span>}
+                {!t.size && <span className="badge missing" title="Audio file missing from disk">no audio</span>}
                 {t.bpm ? <span className="badge bpm">{Math.round(t.bpm)} BPM</span> : null}
                 {t.camelot
                   ? <span className="badge key">{t.camelot}</span>
@@ -67,9 +69,13 @@ export default function LibraryPanel({
                 {t.size ? <span className="badge" title={t.file ? `Local file: ${t.file}` : "Local file"}>{fmtSize(t.size)}</span> : null}
               </div>
               <div className="track-actions">
-                <button onClick={() => loadTrack(t, 0)} disabled={!ready}>TO A</button>
-                <button onClick={() => loadTrack(t, 1)} disabled={!ready}>TO B</button>
-                <button onClick={() => downloadLocal(t)} disabled={!ready} title="Download the local audio file">DL</button>
+                <button onClick={() => loadTrack(t, 0)} disabled={!ready || !t.size} title={!t.size ? "Audio file missing" : "Load to deck A"}>TO A</button>
+                <button onClick={() => loadTrack(t, 1)} disabled={!ready || !t.size} title={!t.size ? "Audio file missing" : "Load to deck B"}>TO B</button>
+                {!t.size && t.source_url ? (
+                  <button className="primary" onClick={() => redownloadTrack(t)} disabled={!!busy} title={`Re-download from ${t.source_url}`}>RE-DL</button>
+                ) : (
+                  <button onClick={() => downloadLocal(t)} disabled={!ready || !t.size} title="Download the local audio file">DL</button>
+                )}
                 <button
                   onClick={() => enrichTrack(t.id)}
                   disabled={!!busy}

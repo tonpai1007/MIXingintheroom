@@ -24,12 +24,16 @@ class DownloadError(Exception):
     pass
 
 
-def download(url: str) -> dict:
-    """Download best audio from `url`, convert to mono wav, return metadata."""
+def download(url: str, track_id: str | None = None) -> dict:
+    """Download best audio from `url`, convert to mono wav, return metadata.
+
+    Pass an existing `track_id` to re-download a track whose audio file was lost,
+    keeping its id (and therefore its cues, analysis and deck assignments).
+    """
     if not re.match(r"^https?://", url):
         raise DownloadError("URL must start with http(s)://")
 
-    track_id = uuid.uuid4().hex[:12]
+    track_id = track_id or uuid.uuid4().hex[:12]
     out_template = str(LIBRARY / f"{track_id}.%(ext)s")
     wav_path = LIBRARY / f"{track_id}.wav"
 
@@ -86,6 +90,7 @@ def download(url: str) -> dict:
         "year": str(meta.get("release_year") or ""),
         "duration": float(meta.get("duration") or 0),
         "file": wav_path.name,
+        "source_url": url,
     }
 
 
@@ -123,3 +128,17 @@ def delete_track(track_id: str) -> None:
     for f in LIBRARY.glob(f"{track_id}.*"):
         f.unlink(missing_ok=True)
     db.delete_track(track_id)
+
+
+def adopt_track(new_id: str, old_id: str) -> str:
+    """Re-file a fresh download under an existing track id.
+
+    Keeps the old id so saved cues, analysis cache and deck assignments still apply.
+    Returns the adopted wav filename ('' if the fresh file is missing).
+    """
+    new_wav = LIBRARY / f"{new_id}.wav"
+    old_wav = LIBRARY / f"{old_id}.wav"
+    if not new_wav.exists():
+        return ""
+    new_wav.replace(old_wav)
+    return old_wav.name

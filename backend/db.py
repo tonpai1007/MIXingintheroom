@@ -30,6 +30,7 @@ CREATE TABLE IF NOT EXISTS tracks (
   key TEXT DEFAULT '',
   camelot TEXT DEFAULT '',
   analyzed_version INTEGER DEFAULT 0,
+  source_url TEXT DEFAULT '',
   created_at TEXT DEFAULT (datetime('now')),
   updated_at TEXT DEFAULT (datetime('now'))
 );
@@ -88,17 +89,25 @@ def init() -> None:
         DB_PATH.parent.mkdir(parents=True, exist_ok=True)
         conn = _connect()
         try:
-            conn.executescript(_SCHEMA)
-            conn.commit()
             migrated = conn.execute(
                 "SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name='tracks'"
             ).fetchone()[0] == 0
+            conn.executescript(_SCHEMA)
+            _ensure_columns(conn)
+            conn.commit()
         finally:
             conn.close()
         _initialized = True
     # One-time migration from the old JSON sidecars; never re-run on live databases.
     if migrated:
         _migrate()
+
+
+def _ensure_columns(conn: sqlite3.Connection) -> None:
+    """Add columns introduced after a database was first created."""
+    existing = {row[1] for row in conn.execute("PRAGMA table_info(tracks)")}
+    if "source_url" not in existing:
+        conn.execute("ALTER TABLE tracks ADD COLUMN source_url TEXT DEFAULT ''")
 
 
 def _as_track(row: sqlite3.Row) -> dict:
@@ -113,13 +122,14 @@ def upsert_track(track: dict) -> None:
     with connect() as conn:
         conn.execute(
             """INSERT INTO tracks
-                 (id, title, uploader, artist, album, year, mbid, duration, file)
-               VALUES (?,?,?,?,?,?,?,?,?)
+                 (id, title, uploader, artist, album, year, mbid, duration, file, source_url)
+               VALUES (?,?,?,?,?,?,?,?,?,?)
                ON CONFLICT(id) DO UPDATE SET
                  title = excluded.title,
                  uploader = excluded.uploader,
                  duration = excluded.duration,
                  file = excluded.file,
+                 source_url = COALESCE(NULLIF(excluded.source_url, ''), tracks.source_url),
                  artist = COALESCE(NULLIF(excluded.artist, ''), tracks.artist),
                  album = COALESCE(NULLIF(excluded.album, ''), tracks.album),
                  year = COALESCE(NULLIF(excluded.year, ''), tracks.year),
@@ -129,9 +139,35 @@ def upsert_track(track: dict) -> None:
                 track["id"], track.get("title", ""), track.get("uploader", ""),
                 track.get("artist", ""), track.get("album", ""), track.get("year", ""),
                 track.get("mbid", ""), float(track.get("duration") or 0),
-                track.get("file", ""),
+                track.get("file", ""), track.get("source_url", ""),
             ),
         )
+
+
+def find_by_source_url(url: str) -> dict | None:
+    if not url:
+        return None
+    with connect() as conn:
+        row = conn.execute(
+            "SELECT * FROM tracks WHERE source_url = ? ORDER BY created_at LIMIT 1", (url,)
+        ).fetchone()
+    return _as_track(row) if row else None
+
+
+def find_missing_by_title(title: str) -> dict | None:
+    """A metadata-only track (audio file gone) with this exact title, if any."""
+    if not title:
+        return None
+    with connect() as conn:
+        rows = conn.execute(
+            "SELECT * FROM tracks WHERE lower(title) = lower(?) ORDER BY created_at LIMIT 5",
+            (title,),
+        ).fetchall()
+    for row in rows:
+        track = _as_track(row)
+        if not track["size"]:
+            return track
+    return None
 
 
 def get_track(track_id: str) -> dict | None:

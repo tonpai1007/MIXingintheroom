@@ -647,6 +647,10 @@ export default function App() {
 
   const loadTrack = async (track, deckIndex, restore = false) => {
     const deck = decksRef.current[deckIndex];
+    if (!track.size) {
+      setError(`No audio file for "${track.title || track.id}" (it was deleted or never downloaded). Re-download it from the library.`);
+      return;
+    }
     setBusy(`${restore ? "Restoring" : "Loading"} ${track.title || track.id}…`);
     try {
       await deck.load(`${API}/audio/${track.id}`);
@@ -727,6 +731,15 @@ export default function App() {
       a.click();
       a.remove();
       setTimeout(() => URL.revokeObjectURL(url), 5000);
+      await refreshTracks();
+    } catch (e) { setError(String(e)); }
+    setBusy("");
+  };
+
+  const redownloadTrack = async (t) => {
+    setBusy(`Re-downloading ${t.title || t.id}…`); setError("");
+    try {
+      await api(`/redownload/${t.id}`, { method: "POST" });
       await refreshTracks();
     } catch (e) { setError(String(e)); }
     setBusy("");
@@ -959,6 +972,7 @@ export default function App() {
         fmtSize={fmtSize}
         loadTrack={loadTrack}
         downloadLocal={downloadLocal}
+        redownloadTrack={redownloadTrack}
         enrichTrack={enrichTrack}
         removeTrack={removeTrack}
       />
@@ -1095,8 +1109,8 @@ export default function App() {
                   {bpmDelta != null ? <span className="badge">{Math.round(bpmDelta)} Δ</span> : null}
                 </div>
                 <div className="track-actions">
-                  <button onClick={() => loadTrack(t, 0)} disabled={!ready}>TO A</button>
-                  <button onClick={() => loadTrack(t, 1)} disabled={!ready}>TO B</button>
+                  <button onClick={() => loadTrack(t, 0)} disabled={!ready || !t.size} title={!t.size ? "Audio file missing" : "Load to deck A"}>TO A</button>
+                  <button onClick={() => loadTrack(t, 1)} disabled={!ready || !t.size} title={!t.size ? "Audio file missing" : "Load to deck B"}>TO B</button>
                 </div>
               </div>
             ))}

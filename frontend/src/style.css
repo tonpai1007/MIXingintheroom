@@ -441,6 +441,7 @@ select:focus {
 .badge.bpm { color: var(--accent2); border-color: hsl(var(--hue-b) 100% 60% / 0.5); }
 .badge.key { color: var(--ok); border-color: hsl(160 100% 60% / 0.45); }
 .badge.deck { color: var(--accent); border-color: hsl(var(--hue-a) 100% 62% / 0.55); }
+.badge.missing { color: var(--warn); border-color: hsl(40 100% 60% / 0.55); }
 
 .loops {
   display: flex;

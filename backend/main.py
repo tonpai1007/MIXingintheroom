@@ -63,12 +63,36 @@ def get_tracks(q: str | None = None, sort: str = "title"):
 
 @app.post("/api/download")
 def post_download(body: DownloadIn):
+    existing = db.find_by_source_url(body.url)
     try:
-        track = library.download(body.url)
+        track = library.download(body.url, track_id=existing["id"] if existing else None)
     except library.DownloadError as e:
         raise HTTPException(status_code=400, detail=str(e))
+    if not existing:
+        # Adopt a metadata-only track with the same title so its cues/analysis survive.
+        orphan = db.find_missing_by_title(track["title"])
+        if orphan:
+            adopted = library.adopt_track(track["id"], orphan["id"])
+            if adopted:
+                track = {**track, "id": orphan["id"], "file": adopted}
     library.save_meta(track)
     return track
+
+
+@app.post("/api/redownload/{track_id}")
+def post_redownload(track_id: str):
+    """Restore a track's audio from its saved source URL (e.g. after file loss)."""
+    track = library.get_track(track_id)
+    if not track:
+        raise HTTPException(status_code=404, detail="Track not found")
+    if not track.get("source_url"):
+        raise HTTPException(status_code=400, detail="No source URL saved for this track")
+    try:
+        fresh = library.download(track["source_url"], track_id=track_id)
+    except library.DownloadError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    library.save_meta(fresh)
+    return fresh
 
 
 @app.post("/api/analyze/{track_id}")
@@ -150,7 +174,10 @@ def post_enrich(track_id: str):
     try:
         found = metadata.search(title, artist)
     except Exception as e:
-        raise HTTPException(status_code=502, detail=f"MusicBrainz lookup failed: {e}")
+        raise HTTPException(
+            status_code=503,
+            detail=f"MusicBrainz is busy or unreachable ({e}). Try again in a minute.",
+        )
     if not found:
         raise HTTPException(status_code=404, detail="No MusicBrainz match found")
     updated = library.update_meta(
