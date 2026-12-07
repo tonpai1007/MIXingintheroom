@@ -11,6 +11,7 @@ import MixerPanel from "./components/MixerPanel.jsx";
 import HarmonicPanel from "./components/HarmonicPanel.jsx";
 import SamplerPanel from "./components/SamplerPanel.jsx";
 import UtilityRow from "./components/UtilityRow.jsx";
+import ToastStack from "./components/ToastStack.jsx";
 import { suggestTracks } from "./camelot.js";
 
 const API = "/api";
@@ -77,6 +78,7 @@ export default function App() {
   const wasOfflineRef = useRef(false);
   const canvasRef = useRef(null);
   const visualsRef = useRef(null);
+  const urlInputRef = useRef(null);
 
   const [ready, setReady] = useState(false);
   const [tracks, setTracks] = useState([]);
@@ -114,6 +116,10 @@ export default function App() {
   const [sessionReady, setSessionReady] = useState(false);
   const [search, setSearch] = useState("");
   const [sortBy, setSortBy] = useState("title");
+  const [focusMode, setFocusMode] = useState(false);
+  const [mobileDeck, setMobileDeck] = useState(0);
+  const [narrow, setNarrow] = useState(() =>
+    typeof window !== "undefined" && window.matchMedia("(max-width: 820px)").matches);
 
   const refreshTracks = useCallback(async () => {
     try { setTracks(await api("/tracks")); } catch (e) { setError(String(e)); }
@@ -150,6 +156,13 @@ export default function App() {
     let alive = true;
     hydrateState().finally(() => { if (alive) setSessionReady(true); });
     return () => { alive = false; };
+  }, []);
+
+  useEffect(() => {
+    const query = window.matchMedia("(max-width: 820px)");
+    const onChange = (e) => setNarrow(e.matches);
+    query.addEventListener?.("change", onChange);
+    return () => query.removeEventListener?.("change", onChange);
   }, []);
 
   const initAudio = () => {
@@ -207,6 +220,7 @@ export default function App() {
 
   useEffect(() => {
     const onKey = (e) => {
+      if (e.key === "Escape") { setFocusMode(false); return; }
       if (e.target.tagName === "INPUT") return;
       if (!decksRef.current) return;
       if (e.code === "Space") {
@@ -381,6 +395,10 @@ export default function App() {
   }, [ready, tracks, sessionReady]);
 
   const loadTrack = async (track, deckIndex, restore = false) => {
+    if (!ready || !decksRef.current) {
+      setError("Enable audio before loading a track.");
+      return;
+    }
     const deck = decksRef.current[deckIndex];
     if (!track.size) {
       setError(`No audio file for "${track.title || track.id}" (it was deleted or never downloaded). Re-download it from the library.`);
@@ -593,6 +611,7 @@ export default function App() {
   const loadedIds = new Set(
     (decksRef.current || []).map((d) => d?.trackId).filter(Boolean)
   );
+  const missingCount = tracks.filter((t) => !t.size).length;
   const keyA = analyses[0]?.camelot || null;
   const keyB = analyses[1]?.camelot || null;
   const harmonicMix = keyA && keyB ? isHarmonic(keyA, keyB) : null;
@@ -673,7 +692,7 @@ export default function App() {
     <>
       <div className="haze" aria-hidden="true" />
       <div className="club-grid" aria-hidden="true" />
-      <div className="app">
+      <div className={`app ${focusMode ? "focus-mode" : ""}`}>
       <header>
         <h1 data-text="YouTube DJ">YouTube DJ</h1>
         {!ready && <button className="primary" onClick={initAudio}>Enable Audio</button>}
@@ -686,12 +705,28 @@ export default function App() {
           {health && !health.node && <span className="warn">· node missing</span>}
           {health && !health.ffmpeg && <span className="warn">· ffmpeg missing</span>}
         </div>
+        <button
+          className={focusMode ? "on" : ""}
+          onClick={() => setFocusMode((v) => !v)}
+          aria-label={focusMode ? "Exit focus mode" : "Enter focus mode"}
+          title="Hide side panels while mixing (Esc to exit)"
+        >{focusMode ? "EXIT FOCUS" : "FOCUS MODE"}</button>
       </header>
 
-      {error && <div className="error">{error}</div>}
-      {busy && <div className="busy">{busy}</div>}
+      {!focusMode && missingCount > 0 && (
+        <div className="recovery-banner" role="status">
+          <span>
+            <strong>{missingCount} track{missingCount === 1 ? "" : "s"} need audio.</strong>
+            {" "}Paste the original YouTube URL to restore the file and keep its cues.
+          </span>
+          <button onClick={() => urlInputRef.current?.focus()}>FOCUS URL</button>
+        </div>
+      )}
+
+      <ToastStack error={error} busy={busy} onDismissError={() => setError("")} />
 
       <LibraryPanel
+        urlInputRef={urlInputRef}
         tracks={tracks}
         visibleTracks={visibleTracks}
         loadedIds={loadedIds}
@@ -713,8 +748,20 @@ export default function App() {
         removeTrack={removeTrack}
       />
 
-      <section className="stage">
-        {deckView(0)}
+      <div className="deck-switcher" role="tablist" aria-label="Visible deck">
+        {[0, 1].map((i) => (
+          <button
+            key={i}
+            role="tab"
+            aria-selected={mobileDeck === i}
+            className={mobileDeck === i ? "on" : ""}
+            onClick={() => setMobileDeck(i)}
+          >DECK {i === 0 ? "A" : "B"}</button>
+        ))}
+      </div>
+
+      <section className={`stage ${narrow ? "single-deck" : ""}`}>
+        {!narrow || mobileDeck === 0 ? deckView(0) : null}
 
         <MixerPanel
           cross={cross}
@@ -742,7 +789,7 @@ export default function App() {
           discardRecording={discardRecording}
         />
 
-        {deckView(1)}
+        {!narrow || mobileDeck === 1 ? deckView(1) : null}
       </section>
 
       <HarmonicPanel

@@ -159,6 +159,7 @@ export default function DeckView({ index, deck, analysis, waveform, active, onAc
           <button
             key={i}
             disabled={!hasTrack}
+            aria-label={`Hot cue ${i + 1}`}
             className={hotCues[i] != null ? "set" : ""}
             onClick={(e) => {
               const next = { ...hotCues };
