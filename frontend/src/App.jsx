@@ -165,6 +165,19 @@ export default function App() {
     return () => query.removeEventListener?.("change", onChange);
   }, []);
 
+  // The canvas remounts when focus mode moves it above the decks.
+  useEffect(() => {
+    if (!visualOn || !canvasRef.current) return;
+    let cancelled = false;
+    visualsRef.current?.destroy();
+    const next = new Visuals(canvasRef.current);
+    visualsRef.current = next;
+    next.init(ctxRef.current, masterRef.current)
+      .then(() => { if (!cancelled) next.start(); })
+      .catch(() => {});
+    return () => { cancelled = true; next.destroy(); };
+  }, [focusMode]);
+
   const initAudio = () => {
     if (ctxRef.current) return;
     const ctx = new (window.AudioContext || window.webkitAudioContext)();
@@ -612,6 +625,10 @@ export default function App() {
     (decksRef.current || []).map((d) => d?.trackId).filter(Boolean)
   );
   const missingCount = tracks.filter((t) => !t.size).length;
+  const utilityProps = {
+    canvasRef, visualOn, visualBusy, ready,
+    toggleVisuals, nextVisual, midi, connectMidi,
+  };
   const keyA = analyses[0]?.camelot || null;
   const keyB = analyses[1]?.camelot || null;
   const harmonicMix = keyA && keyB ? isHarmonic(keyA, keyB) : null;
@@ -725,6 +742,8 @@ export default function App() {
 
       <ToastStack error={error} busy={busy} onDismissError={() => setError("")} />
 
+      {focusMode && <UtilityRow {...utilityProps} focusMode />}
+
       <LibraryPanel
         urlInputRef={urlInputRef}
         tracks={tracks}
@@ -813,16 +832,7 @@ export default function App() {
         setDual={setDual}
       />
 
-      <UtilityRow
-        canvasRef={canvasRef}
-        visualOn={visualOn}
-        visualBusy={visualBusy}
-        ready={ready}
-        toggleVisuals={toggleVisuals}
-        nextVisual={nextVisual}
-        midi={midi}
-        connectMidi={connectMidi}
-      />
+      {!focusMode && <UtilityRow {...utilityProps} />}
 
       <span className="version" data-v={deckState} />
       </div>

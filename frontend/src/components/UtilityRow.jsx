@@ -9,9 +9,10 @@ export default function UtilityRow({
   nextVisual,
   midi,
   connectMidi,
+  focusMode = false,
 }) {
   return (
-    <div className="utility-row">
+    <div className={`utility-row ${focusMode ? "focus" : ""}`}>
       <section className={`visuals ${visualOn ? "on" : "off"}`}>
         <div className="visuals-head">
           <strong>Visuals</strong>
@@ -28,7 +29,7 @@ export default function UtilityRow({
         <canvas ref={canvasRef} className="visual-canvas" aria-label="Audio-reactive visuals" />
       </section>
 
-      <section className="midi">
+      {!focusMode && <section className="midi">
         <div className="midi-head">
           <strong>MIDI Controller</strong>
           <button onClick={connectMidi} disabled={!ready || midi.status === "ready"}>
@@ -42,7 +43,7 @@ export default function UtilityRow({
         {midi.status === "unsupported" && (
           <div className="hint">This browser lacks Web MIDI. Use Chrome/Edge over HTTPS or localhost.</div>
         )}
-      </section>
+      </section>}
     </div>
   );
 }

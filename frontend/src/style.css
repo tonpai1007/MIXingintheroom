@@ -1480,9 +1480,10 @@ input[type="range"]:disabled { opacity: 0.3; cursor: not-allowed; }
 .app.focus-mode .recovery-banner,
 .app.focus-mode .library,
 .app.focus-mode .harmonic,
-.app.focus-mode .sampler-panel,
-.app.focus-mode .utility-row { display: none !important; }
-.app.focus-mode .stage { min-height: calc(100vh - 150px); align-items: stretch; margin-bottom: 0; }
+.app.focus-mode .sampler-panel { display: none !important; }
+.app.focus-mode .utility-row.focus { grid-template-columns: 1fr; margin-bottom: 14px; }
+.app.focus-mode .utility-row.focus .visual-canvas { height: 220px; }
+.app.focus-mode .stage { min-height: calc(100vh - 390px); align-items: stretch; margin-bottom: 0; }
 
 @media (max-width: 820px) {
   .deck-switcher { display: flex; }
