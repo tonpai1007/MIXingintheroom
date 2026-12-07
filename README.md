@@ -60,6 +60,8 @@ cd backend
 python -m unittest discover -s tests -t . -v
 ```
 
+With the backend running, `cd frontend && npm run smoke` loads a generated test tone onto deck A in headless Chrome and checks play/cue with zero console errors. It removes its own track and session data afterwards.
+
 For frontend hot-reload during development:
 
 ```powershell

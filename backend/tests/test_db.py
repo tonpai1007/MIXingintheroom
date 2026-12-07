@@ -119,9 +119,7 @@ class DbTests(unittest.TestCase):
         self.assertEqual(db.get_session(), {})
         db.save_session({"cross": 0.5, "cuesByTrack": {"a": {"1": 1.2}}})
         db.save_session({"cross": 0.8})
-        state = db.get_session()
-        self.assertEqual(state["cross"], 0.8)
-        self.assertEqual(state["cuesByTrack"], {"a": {"1": 1.2}})
+        self.assertEqual(db.get_session(), {"cross": 0.8})
 
 
 if __name__ == "__main__":

@@ -239,12 +239,13 @@ def get_session() -> dict:
     return state
 
 
-def save_session(patch: dict) -> dict:
+def save_session(state: dict) -> dict:
+    """Replace the mirrored session with the client's full state."""
     with connect() as conn:
+        conn.execute("DELETE FROM session")
         conn.executemany(
-            "INSERT INTO session (key, value) VALUES (?, ?) "
-            "ON CONFLICT(key) DO UPDATE SET value = excluded.value",
-            [(str(key), json.dumps(value)) for key, value in patch.items()],
+            "INSERT INTO session (key, value) VALUES (?, ?)",
+            [(str(key), json.dumps(value)) for key, value in state.items()],
         )
     return get_session()
 

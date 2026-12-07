@@ -1,4 +1,4 @@
-import React from "react";
+import React, { useEffect, useRef, useState } from "react";
 
 export default function LibraryPanel({
   tracks,
@@ -22,6 +22,21 @@ export default function LibraryPanel({
   enrichTrack,
   removeTrack,
 }) {
+  const [confirmId, setConfirmId] = useState(null);
+  const confirmTimer = useRef(null);
+  useEffect(() => () => clearTimeout(confirmTimer.current), []);
+
+  const confirmDelete = (id, title) => {
+    clearTimeout(confirmTimer.current);
+    if (confirmId === id) {
+      setConfirmId(null);
+      removeTrack(id);
+      return;
+    }
+    setConfirmId(id);
+    confirmTimer.current = setTimeout(() => setConfirmId(null), 4000);
+  };
+
   return (
     <>
       <section className="library">
@@ -101,7 +116,14 @@ export default function LibraryPanel({
                   aria-label={`Look up ${t.title || t.id} on MusicBrainz`}
                   title="Look up canonical metadata on MusicBrainz"
                 >MB</button>
-                <button className="danger" onClick={() => removeTrack(t.id)} aria-label={`Delete ${t.title || t.id}`}>DEL</button>
+                <button
+                  className="danger"
+                  onClick={() => confirmDelete(t.id, t.title || t.id)}
+                  aria-label={confirmId === t.id
+                    ? `Confirm delete ${t.title || t.id}`
+                    : `Delete ${t.title || t.id}`}
+                  title={confirmId === t.id ? "Click again to delete" : "Delete track"}
+                >{confirmId === t.id ? "SURE?" : "DEL"}</button>
               </div>
             </li>
           ))}

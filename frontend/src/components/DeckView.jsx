@@ -2,7 +2,7 @@ import React, { useState } from "react";
 import LiveWave from "./LiveWave.jsx";
 
 export default function DeckView({ index, deck, analysis, waveform, active, onActivate, onAnalyze, onSync, hotCues, setHotCues, onSeparate, separating, stemNames, stemMix, onStem, onStemVolume, eq, onEq, onRate, autoMixTo }) {
-  const [, force] = useState((x) => x + 1);
+  const [, force] = useState(0);
   const [fx, setFx] = useState({ filter: 0, echo: 0 });
   const dur = deck.duration || analysis?.duration || 1;
 
