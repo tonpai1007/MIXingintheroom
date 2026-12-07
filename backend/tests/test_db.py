@@ -103,5 +103,17 @@ class DbTests(unittest.TestCase):
         self.assertIn("source_url", columns)
 
 
+    def test_source_manifest_escapes_whitespace(self):
+        self._track("a", "Alpha\tBeta")
+        db.upsert_track({
+            "id": "b", "title": "Beta", "uploader": "u",
+            "duration": 1.0, "file": "b.wav", "source_url": "http://x\n/y",
+        })
+        text = db.write_source_manifest().read_text(encoding="utf-8")
+        self.assertIn("# id\ttitle\tsource_url", text)
+        self.assertIn("a\tAlpha Beta\t", text)
+        self.assertIn("http://x /y", text)
+
+
 if __name__ == "__main__":
     unittest.main()

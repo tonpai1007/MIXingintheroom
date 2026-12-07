@@ -19,7 +19,7 @@ and sample two decks in the browser (Web Audio API).
   - `src/export.js` — in-browser WAV (`wav-encoder`) and MP3 (`@breezystack/lamejs`) export
   - `src/cyber.js` — audio-reactive theme driver (master-bus analyser → CSS vars)
   - `public/fonts/` — self-hosted Chakra Petch + Share Tech Mono
-- `library/` — downloaded wav + cached analysis + `dj.db` (gitignored)
+- `library/` — downloaded wav + cached analysis (gitignored); `dj.db` and `sources.tsv` are committed
 
 ## Setup
 
@@ -98,6 +98,7 @@ npm run dev      # http://localhost:5173 (proxies /api -> :8765)
 - **SQLite library** — metadata is indexed in `library/dj.db`; `/api/tracks?q=&sort=bpm|key|recent` queries by BPM/key. The library panel adds search, sort, and BPM/Camelot badges.
 - **Background stem queue** — Demucs runs on a durable single-worker queue (no Redis needed). `POST /api/separate` returns a job; the UI polls `/api/jobs/{id}` and applies the manifest when done.
 - **MusicBrainz metadata** — the **MB** button canonicalizes a track's title/artist/album/year from MusicBrainz.
+- **Recovery manifest** — `library/sources.tsv` lists every track id, title and saved YouTube URL; it is rewritten after downloads and deletions. Wav files are disposable — paste a URL again to restore audio into the same row.
 - **WAV / MP3 export** — after recording, download the take as WAV (`wav-encoder`, MIT) or MP3 (`@breezystack/lamejs`, LGPL) in addition to WebM.
 - **Health pill** — the header shows backend reachability plus Node/ffmpeg availability from `/api/health`.
 - **Key-compatibility strip** — shows both decks' Camelot keys and whether the pair is harmonic (using the AutoMix rules).

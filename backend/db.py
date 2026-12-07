@@ -222,6 +222,24 @@ def delete_track(track_id: str) -> None:
         conn.execute("DELETE FROM jobs WHERE track_id=?", (track_id,))
 
 
+def write_source_manifest(path: Path | None = None) -> Path:
+    """Write a reviewable id/title/source-url list for recovering lost audio."""
+    target = path or (DB_PATH.parent / "sources.tsv")
+    with connect() as conn:
+        rows = conn.execute(
+            "SELECT id, title, source_url FROM tracks ORDER BY created_at, id"
+        ).fetchall()
+    def cell(value):
+        return " ".join(str(value or "").split())
+    lines = ["# id\ttitle\tsource_url"]
+    lines += [f"{cell(r['id'])}\t{cell(r['title'])}\t{cell(r['source_url'])}" for r in rows]
+    target.parent.mkdir(parents=True, exist_ok=True)
+    tmp = target.with_name(target.name + ".tmp")
+    tmp.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    tmp.replace(target)
+    return target
+
+
 # --- jobs -------------------------------------------------------------------
 
 def _job(row: sqlite3.Row) -> dict:

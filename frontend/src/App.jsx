@@ -74,6 +74,7 @@ export default function App() {
   const automixRef = useRef(null);
   const midiRef = useRef(null);
   const restoredRef = useRef(false);
+  const wasOfflineRef = useRef(false);
   const canvasRef = useRef(null);
   const visualsRef = useRef(null);
 
@@ -121,16 +122,28 @@ export default function App() {
   // empty collection while the backend already has tracks.
   useEffect(() => { refreshTracks(); }, [refreshTracks]);
 
-  // Keep a lightweight backend health pill fresh.
+  // Keep a lightweight backend health pill fresh; reload the library when it
+  // comes back so a backend restart cannot leave stale track data on screen.
   useEffect(() => {
     let alive = true;
     const ping = () => api("/health")
-      .then((h) => { if (alive) setHealth(h); })
-      .catch(() => { if (alive) setHealth(null); });
+      .then((h) => {
+        if (!alive) return;
+        setHealth(h);
+        if (wasOfflineRef.current) {
+          wasOfflineRef.current = false;
+          refreshTracks();
+        }
+      })
+      .catch(() => {
+        if (!alive) return;
+        setHealth(null);
+        wasOfflineRef.current = true;
+      });
     ping();
     const id = setInterval(ping, 15000);
     return () => { alive = false; clearInterval(id); };
-  }, []);
+  }, [refreshTracks]);
 
   const initAudio = () => {
     if (ctxRef.current) return;

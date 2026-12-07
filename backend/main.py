@@ -76,6 +76,7 @@ def post_download(body: DownloadIn):
             if adopted:
                 track = {**track, "id": orphan["id"], "file": adopted}
     library.save_meta(track)
+    db.write_source_manifest()
     return track
 
 
@@ -92,6 +93,7 @@ def post_redownload(track_id: str):
     except library.DownloadError as e:
         raise HTTPException(status_code=400, detail=str(e))
     library.save_meta(fresh)
+    db.write_source_manifest()
     return fresh
 
 
@@ -193,12 +195,12 @@ def post_enrich(track_id: str):
 
 @app.delete("/api/tracks/{track_id}")
 def del_track(track_id: str):
-    try:
-        library.track_path(track_id)
-    except library.DownloadError as e:
-        raise HTTPException(status_code=404, detail=str(e))
+    # Metadata-only rows are deletable too: their wav may be long gone.
+    if not library.get_track(track_id):
+        raise HTTPException(status_code=404, detail="Track not found")
     library.delete_track(track_id)
     stems.delete_stems(track_id)
+    db.write_source_manifest()
     return {"ok": True}
 
 
