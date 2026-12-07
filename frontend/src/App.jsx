@@ -6,6 +6,7 @@ import { loadState, patchState } from "./persistence.js";
 import { Visuals } from "./visuals.js";
 import { startCyberTheme } from "./cyber.js";
 import CamelotWheel from "./CamelotWheel.jsx";
+import LibraryPanel from "./components/LibraryPanel.jsx";
 import { suggestTracks } from "./camelot.js";
 
 const API = "/api";
@@ -942,79 +943,25 @@ export default function App() {
       {error && <div className="error">{error}</div>}
       {busy && <div className="busy">{busy}</div>}
 
-      <section className="library">
-        <div className="urlbar">
-          <input
-            placeholder="Paste a YouTube URL…"
-            value={url}
-            onChange={(e) => setUrl(e.target.value)}
-            onKeyDown={(e) => e.key === "Enter" && download()}
-          />
-          <button className="primary" onClick={download} disabled={!!busy}>Download</button>
-        </div>
-        <div className="library-controls">
-          <input
-            placeholder="Search by title or artist…"
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-          />
-          <label className="sort">
-            Sort
-            <select value={sortBy} onChange={(e) => setSortBy(e.target.value)}>
-              <option value="title">Title</option>
-              <option value="bpm">BPM</option>
-              <option value="key">Key</option>
-              <option value="recent">Recent</option>
-            </select>
-          </label>
-          <span className="hint">{visibleTracks.length} / {tracks.length}</span>
-        </div>
-        <ul>
-          {visibleTracks.map((t) => (
-            <li key={t.id} className={loadedIds.has(t.id) ? "loaded" : ""}>
-              <div className="track-main">
-                <span className="track-title" title={t.title || t.id} onClick={() => loadTrack(t, activeDeck)}>{t.title || t.id}</span>
-                {(t.artist || t.uploader) && (
-                  <span className="track-sub">{t.artist || t.uploader}{t.album ? ` · ${t.album}` : ""}</span>
-                )}
-                {t.file ? <span className="track-file">{t.file}</span> : null}
-              </div>
-              <div className="track-tags">
-                {loadedIds.has(t.id) && <span className="badge deck">loaded</span>}
-                {t.bpm ? <span className="badge bpm">{Math.round(t.bpm)} BPM</span> : null}
-                {t.camelot
-                  ? <span className="badge key">{t.camelot}</span>
-                  : t.key ? <span className="badge key">{t.key}</span> : null}
-                {t.size ? <span className="badge" title={t.file ? `Local file: ${t.file}` : "Local file"}>{fmtSize(t.size)}</span> : null}
-              </div>
-              <div className="track-actions">
-                <button onClick={() => loadTrack(t, 0)} disabled={!ready}>TO A</button>
-                <button onClick={() => loadTrack(t, 1)} disabled={!ready}>TO B</button>
-                <button onClick={() => downloadLocal(t)} disabled={!ready} title="Download the local audio file">DL</button>
-                <button
-                  onClick={() => enrichTrack(t.id)}
-                  disabled={!!busy}
-                  title="Look up canonical metadata on MusicBrainz"
-                >MB</button>
-                <button className="danger" onClick={() => removeTrack(t.id)}>DEL</button>
-              </div>
-            </li>
-          ))}
-          {!visibleTracks.length && (
-            <li className="empty">
-              {tracks.length ? (
-                <span className="hint">No tracks match your search.</span>
-              ) : (
-                <div className="start-steps">
-                  <span><b>1</b> Paste a YouTube link above</span>
-                  <span><b>2</b> Download and analyze</span>
-                  <span><b>3</b> Send it to deck A or B</span>
-                </div>
-              )}
-            </li>
-          )}
-        </ul>
-      </section>
+      <LibraryPanel
+        tracks={tracks}
+        visibleTracks={visibleTracks}
+        loadedIds={loadedIds}
+        search={search}
+        setSearch={setSearch}
+        sortBy={sortBy}
+        setSortBy={setSortBy}
+        url={url}
+        setUrl={setUrl}
+        download={download}
+        busy={busy}
+        ready={ready}
+        fmtSize={fmtSize}
+        loadTrack={loadTrack}
+        downloadLocal={downloadLocal}
+        enrichTrack={enrichTrack}
+        removeTrack={removeTrack}
+      />
 
       <section className="stage">
         {deckView(0)}
