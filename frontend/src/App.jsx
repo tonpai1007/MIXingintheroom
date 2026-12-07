@@ -5,8 +5,10 @@ import { MidiManager, DEFAULT_MAP } from "./midi.js";
 import { loadState, patchState } from "./persistence.js";
 import { Visuals } from "./visuals.js";
 import { startCyberTheme } from "./cyber.js";
-import CamelotWheel from "./CamelotWheel.jsx";
 import LibraryPanel from "./components/LibraryPanel.jsx";
+import HarmonicPanel from "./components/HarmonicPanel.jsx";
+import SamplerPanel from "./components/SamplerPanel.jsx";
+import UtilityRow from "./components/UtilityRow.jsx";
 import { suggestTracks } from "./camelot.js";
 
 const API = "/api";
@@ -960,6 +962,7 @@ export default function App() {
         tracks={tracks}
         visibleTracks={visibleTracks}
         loadedIds={loadedIds}
+        activeDeck={activeDeck}
         search={search}
         setSearch={setSearch}
         sortBy={sortBy}
@@ -1077,117 +1080,37 @@ export default function App() {
         {deckView(1)}
       </section>
 
-      <section className={`harmonic ${targetKey ? "" : "idle"}`}>
-        <div className="harmonic-head">
-          <strong>Harmonic select</strong>
-          <span className="hint">
-            {targetKey
-              ? `Mixing from ${targetKey}${activeBpm ? ` at ${Math.round(activeBpm)} BPM` : ""}`
-              : "Load a track on the active deck to get suggestions"}
-          </span>
-          {wheelKey && (
-            <button onClick={() => setWheelKey(null)}>Follow deck</button>
-          )}
-        </div>
-        <div className="harmonic-body">
-          <CamelotWheel
-            current={activeCamelot}
-            selected={wheelKey}
-            bpm={activeBpm}
-            onPick={(code) => setWheelKey((cur) => (cur === code ? null : code))}
-          />
-          <div className="suggestions">
-            {suggestions.map(({ track: t, bpmDelta }) => (
-              <div className="suggestion" key={t.id}>
-                <div className="suggestion-main">
-                  <span className="track-title" title={t.title || t.id}>{t.title || t.id}</span>
-                  <span className="track-sub">{t.artist || t.uploader || t.id}</span>
-                </div>
-                <div className="track-tags">
-                  <span className="badge key">{t.camelot || t.key || "?"}</span>
-                  {t.bpm ? <span className="badge bpm">{Math.round(t.bpm)} BPM</span> : null}
-                  {bpmDelta != null ? <span className="badge">{Math.round(bpmDelta)} Δ</span> : null}
-                </div>
-                <div className="track-actions">
-                  <button onClick={() => loadTrack(t, 0)} disabled={!ready || !t.size} title={!t.size ? "Audio file missing" : "Load to deck A"}>TO A</button>
-                  <button onClick={() => loadTrack(t, 1)} disabled={!ready || !t.size} title={!t.size ? "Audio file missing" : "Load to deck B"}>TO B</button>
-                </div>
-              </div>
-            ))}
-            {!suggestions.length && (
-              <div className="suggestions-note">
-                {targetKey ? (
-                  <>
-                    <strong>No compatible tracks yet</strong>
-                    <span>Add more analyzed tracks, or pick another key on the wheel.</span>
-                  </>
-                ) : (
-                  <>
-                    <strong>No active key</strong>
-                    <span>Load a track on either deck. The wheel and suggestions follow the active deck.</span>
-                  </>
-                )}
-              </div>
-            )}
-          </div>
-        </div>
-      </section>
+      <HarmonicPanel
+        targetKey={targetKey}
+        activeBpm={activeBpm}
+        activeCamelot={activeCamelot}
+        wheelKey={wheelKey}
+        setWheelKey={setWheelKey}
+        suggestions={suggestions}
+        ready={ready}
+        loadTrack={loadTrack}
+      />
 
-      <section className="sampler-panel">
-        <div className="section-head">
-          <strong>Slice sampler</strong>
-          <span className="hint">Fire one-shot slices from the active deck</span>
-        </div>
-        <div className="sampler">
-          <button onClick={() => makeSlices(activeDeck)} disabled={!ready}>
-            SLICE DECK {activeDeck === 0 ? "A" : "B"}
-          </button>
-          <div className="pads">
-            {Array.from({ length: 8 }, (_, i) => (
-              <button key={i} disabled={!slices[i]} onMouseDown={() => triggerPad(i)}>
-                {i + 1}
-              </button>
-            ))}
-          </div>
-          <button className={dual ? "on" : ""} onClick={() => setDual(!dual)} disabled={!ready}>
-            DUAL PADS
-          </button>
-        </div>
-      </section>
+      <SamplerPanel
+        activeDeck={activeDeck}
+        slices={slices}
+        dual={dual}
+        ready={ready}
+        makeSlices={makeSlices}
+        triggerPad={triggerPad}
+        setDual={setDual}
+      />
 
-      <div className="utility-row">
-        <section className={`visuals ${visualOn ? "on" : "off"}`}>
-          <div className="visuals-head">
-            <strong>Visuals</strong>
-            <button
-              className={visualOn ? "on" : ""}
-              onClick={toggleVisuals}
-              disabled={!ready || visualBusy}
-            >
-              {visualBusy ? "Loading…" : visualOn ? "VISUALS ON" : "VISUALS OFF"}
-            </button>
-            <button onClick={nextVisual} disabled={!visualOn}>NEXT VISUAL</button>
-            <span className="hint">MilkDrop visuals reacting to the master mix (WebGL)</span>
-          </div>
-          <canvas ref={canvasRef} className="visual-canvas" aria-label="Audio-reactive visuals" />
-        </section>
-
-        <section className="midi">
-          <div className="midi-head">
-            <strong>MIDI Controller</strong>
-            <button onClick={connectMidi} disabled={!ready || midi.status === "ready"}>
-              {midi.status === "ready" ? "Connected" : "Connect"}
-            </button>
-            <span className="midi-status">{midi.status}</span>
-          </div>
-          {midi.inputs.length > 0 && (
-            <div className="midi-inputs">Inputs: {midi.inputs.join(", ")}</div>
-          )}
-          {midi.status === "unsupported" && (
-            <div className="hint">This browser lacks Web MIDI. Use Chrome/Edge over HTTPS or localhost.</div>
-          )}
-        </section>
-      </div>
+      <UtilityRow
+        canvasRef={canvasRef}
+        visualOn={visualOn}
+        visualBusy={visualBusy}
+        ready={ready}
+        toggleVisuals={toggleVisuals}
+        nextVisual={nextVisual}
+        midi={midi}
+        connectMidi={connectMidi}
+      />
 
       <span className="version" data-v={deckState} />
       </div>

@@ -4,6 +4,7 @@ export default function LibraryPanel({
   tracks,
   visibleTracks,
   loadedIds,
+  activeDeck,
   search,
   setSearch,
   sortBy,
@@ -71,10 +72,12 @@ export default function LibraryPanel({
               <div className="track-actions">
                 <button onClick={() => loadTrack(t, 0)} disabled={!ready || !t.size} title={!t.size ? "Audio file missing" : "Load to deck A"}>TO A</button>
                 <button onClick={() => loadTrack(t, 1)} disabled={!ready || !t.size} title={!t.size ? "Audio file missing" : "Load to deck B"}>TO B</button>
-                {!t.size && t.source_url ? (
-                  <button className="primary" onClick={() => redownloadTrack(t)} disabled={!!busy} title={`Re-download from ${t.source_url}`}>RE-DL</button>
+                {!t.size ? (
+                  t.source_url ? (
+                    <button className="primary" onClick={() => redownloadTrack(t)} disabled={!!busy} title={`Re-download from ${t.source_url}`}>RE-DL</button>
+                  ) : null
                 ) : (
-                  <button onClick={() => downloadLocal(t)} disabled={!ready || !t.size} title="Download the local audio file">DL</button>
+                  <button onClick={() => downloadLocal(t)} disabled={!ready} title="Download the local audio file">DL</button>
                 )}
                 <button
                   onClick={() => enrichTrack(t.id)}

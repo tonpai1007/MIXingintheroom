@@ -8,6 +8,9 @@ venv/
 node_modules/
 frontend/dist/
 
+# Screenshots / audit artifacts
+.impeccable/
+
 # Audio library (downloaded content + cached analysis)
 library/*.wav
 library/*.json
