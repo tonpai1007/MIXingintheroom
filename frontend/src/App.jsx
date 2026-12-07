@@ -6,6 +6,8 @@ import { loadState, patchState } from "./persistence.js";
 import { Visuals } from "./visuals.js";
 import { startCyberTheme } from "./cyber.js";
 import LibraryPanel from "./components/LibraryPanel.jsx";
+import DeckView from "./components/DeckView.jsx";
+import MixerPanel from "./components/MixerPanel.jsx";
 import HarmonicPanel from "./components/HarmonicPanel.jsx";
 import SamplerPanel from "./components/SamplerPanel.jsx";
 import UtilityRow from "./components/UtilityRow.jsx";
@@ -61,297 +63,6 @@ async function waitForJob(jobId, onStatus) {
     if (job.status === "error") throw new Error(job.error || "Job failed");
     await new Promise((resolve) => setTimeout(resolve, 2000));
   }
-}
-
-function Waveform({ peaks, position, duration, beats, onSeek }) {
-  const ref = useRef(null);
-  useEffect(() => {
-    const c = ref.current;
-    if (!c || !peaks?.length) return;
-    const ctx = c.getContext("2d");
-    const w = (c.width = c.clientWidth * 2);
-    const h = (c.height = c.clientHeight * 2);
-    ctx.clearRect(0, 0, w, h);
-    const bw = w / peaks.length;
-    const grad = ctx.createLinearGradient(0, 0, 0, h);
-    grad.addColorStop(0, "rgba(0, 240, 255, 0.75)");
-    grad.addColorStop(0.5, "rgba(120, 90, 255, 0.55)");
-    grad.addColorStop(1, "rgba(255, 45, 149, 0.7)");
-    ctx.fillStyle = grad;
-    peaks.forEach((p, i) => {
-      const bh = p * h * 0.9;
-      ctx.fillRect(i * bw, (h - bh) / 2, bw * 0.8, bh);
-    });
-    if (beats?.length && duration) {
-      ctx.fillStyle = "rgba(255, 45, 149, 0.22)";
-      beats.forEach((b) => {
-        const x = (b / duration) * w;
-        ctx.fillRect(x, 0, 1.5, h);
-      });
-    }
-    if (duration) {
-      const x = (position / duration) * w;
-      ctx.fillStyle = "#ffffff";
-      ctx.fillRect(x - 1, 0, 2.5, h);
-      ctx.fillStyle = "rgba(255, 45, 149, 0.8)";
-      ctx.fillRect(x + 1.5, 0, 3, h);
-    }
-  }, [peaks, position, duration, beats]);
-  return (
-    <canvas
-      ref={ref}
-      className="waveform"
-      onClick={(e) => {
-        const r = e.currentTarget.getBoundingClientRect();
-        onSeek(((e.clientX - r.left) / r.width) * duration);
-      }}
-    />
-  );
-}
-
-function LiveWave({ deck, peaks, duration, beats, onSeek, children }) {
-  const [, tick] = useState(0);
-  // Poll only while audio is actually moving. A paused deck costs nothing.
-  useEffect(() => {
-    if (!deck.playing) return;
-    const id = setInterval(() => tick((x) => x + 1), 66);
-    return () => clearInterval(id);
-  }, [deck.playing]);
-  const pos = deck.position();
-  const fmt = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
-  return (
-    <>
-      <div className="wave-wrap">
-        <Waveform peaks={peaks} position={pos} duration={duration} beats={beats} onSeek={onSeek} />
-        {children}
-      </div>
-      <div className="time">{fmt(pos)} / {fmt(duration)}</div>
-    </>
-  );
-}
-
-function DeckView({ index, deck, analysis, waveform, active, onActivate, onAnalyze, onSync, hotCues, setHotCues, onSeparate, separating, stemNames, stemMix, onStem, onStemVolume, eq, onEq, onRate, autoMixTo }) {
-  const [, force] = useState((x) => x + 1);
-  const [fx, setFx] = useState({ filter: 0, echo: 0 });
-  const dur = deck.duration || analysis?.duration || 1;
-
-  const rerender = () => force((x) => x + 1);
-
-  const camelot = analysis?.camelot;
-  const hasTrack = !!deck.buffer;
-  const db = (v) => `${v > 0 ? "+" : ""}${v}`;
-
-  return (
-    <div
-      className={`deck ${index === 0 ? "deck-a" : "deck-b"} ${active ? "active" : ""} ${hasTrack ? "" : "empty"}`}
-      onClick={onActivate}
-    >
-      <div className="deck-head">
-        <span className="deck-id">{index === 0 ? "A" : "B"}</span>
-        <strong title={deck.title || undefined}>{deck.title || `Deck ${index === 0 ? "A" : "B"}`}</strong>
-        <span className="meta">
-          {analysis ? `${Math.round(analysis.bpm ?? 0)} BPM · ${analysis.key}` : hasTrack ? "No analysis yet" : "Empty"}
-          {camelot && <b className="camelot"> · {camelot}</b>}
-        </span>
-        <button className="deck-analyze" onClick={onAnalyze} disabled={!hasTrack}>Analyze</button>
-      </div>
-      {autoMixTo === index && (
-        <div className="automix-cue">AUTOMIX → deck {index === 0 ? "B" : "A"}</div>
-      )}
-      <LiveWave
-        deck={deck}
-        peaks={waveform}
-        duration={dur}
-        beats={analysis?.beats}
-        onSeek={(s) => { deck.seek(s); rerender(); }}
-      >
-        {!hasTrack && (
-          <div className="deck-empty">
-            <span>No track loaded</span>
-            <em>Choose a track from the library above</em>
-          </div>
-        )}
-      </LiveWave>
-      <div className="transport">
-        <div className="transport-buttons">
-          <button
-            className={`play ${deck.playing ? "on" : ""}`}
-            disabled={!hasTrack}
-            onClick={() => { deck.toggle(); rerender(); }}
-            title="Play or pause"
-          >
-            {deck.playing ? "PAUSE" : "PLAY"}
-          </button>
-          <button disabled={!hasTrack} onClick={() => { deck.seek(0); rerender(); }} title="Return to start">CUE</button>
-          <button onClick={() => onSync(index)} disabled={!hasTrack || !deck.bpm}>SYNC</button>
-          <button
-            className={deck.keyLock ? "on" : ""}
-            onClick={async () => { await deck.setKeyLock(!deck.keyLock); rerender(); }}
-            disabled={!hasTrack}
-            title="Key-lock: keep pitch steady when changing tempo"
-          >KEY LOCK</button>
-        </div>
-        <label className="tempo">
-          <span>TEMPO <b>{deck.rate.toFixed(2)}×</b></span>
-          <input
-            type="range" min="0.5" max="1.5" step="0.01" value={deck.rate}
-            disabled={!hasTrack}
-            onChange={(e) => { onRate(parseFloat(e.target.value)); rerender(); }}
-          />
-        </label>
-      </div>
-      <div className="control-group">
-        <span className="group-label">EQ</span>
-        <div className="eq">
-          {["low", "mid", "high"].map((b) => (
-            <label key={b}>
-              <span>{b.toUpperCase()}</span>
-              <input
-                type="range" min="-24" max="24" step="1" value={eq[b]}
-                disabled={!hasTrack}
-                onChange={(e) => onEq(b, parseInt(e.target.value))}
-              />
-              <b>{db(eq[b])} dB</b>
-            </label>
-          ))}
-        </div>
-      </div>
-      <div className="control-group">
-        <span className="group-label">FX</span>
-        <div className="fx">
-          <label>
-            <span>FILTER <b>{fx.filter === 0 ? "BYPASS" : `${fx.filter > 0 ? "HP" : "LP"} ${Math.abs(Math.round(fx.filter * 100))}%`}</b></span>
-            <input
-              type="range" min="-1" max="1" step="0.01" value={fx.filter}
-              disabled={!hasTrack}
-              onChange={(e) => {
-                const v = parseFloat(e.target.value);
-                setFx((f) => ({ ...f, filter: v }));
-                deck.setFilter?.(v);
-              }}
-              onDoubleClick={() => { setFx((f) => ({ ...f, filter: 0 })); deck.setFilter?.(0); }}
-              title="Lowpass left, highpass right, center = bypass (double-click to reset)"
-            />
-          </label>
-          <label>
-            <span>ECHO <b>{Math.round(fx.echo * 100)}%</b></span>
-            <input
-              type="range" min="0" max="1" step="0.01" value={fx.echo}
-              disabled={!hasTrack}
-              onChange={(e) => {
-                const v = parseFloat(e.target.value);
-                setFx((f) => ({ ...f, echo: v }));
-                deck.setEcho?.(v);
-              }}
-              onDoubleClick={() => { setFx((f) => ({ ...f, echo: 0 })); deck.setEcho?.(0); }}
-              title="Delay send with feedback (double-click to reset)"
-            />
-          </label>
-        </div>
-      </div>
-      <div className="loop-row">
-        <div className="loop-group">
-          <span className="group-label">LOOP</span>
-          <div className="segmented">
-            {[1, 2, 4, 8].map((b) => (
-              <button
-                key={b}
-                className={deck.loop?.beats === b ? "on" : ""}
-                disabled={!deck.bpm}
-                onClick={() => { deck.setLoop(b); rerender(); }}
-                title={`${b}-beat loop, snapped to the beat grid`}
-              >{b}</button>
-            ))}
-            <button className="exit" disabled={!deck.loop} onClick={() => { deck.clearLoop(); rerender(); }}>EXIT</button>
-          </div>
-        </div>
-        <div className="loop-group">
-          <span className="group-label">BEAT JUMP</span>
-          <div className="segmented">
-            {[-4, -1, 1, 4].map((b) => (
-              <button
-                key={b}
-                disabled={!deck.bpm}
-                onClick={() => { deck.beatJump(b); rerender(); }}
-                title={`${b > 0 ? "Forward" : "Back"} ${Math.abs(b)} beat${Math.abs(b) === 1 ? "" : "s"}`}
-              >{b > 0 ? `+${b}` : b}</button>
-            ))}
-          </div>
-        </div>
-      </div>
-      <div className="group-head">
-        <span className="group-label">HOT CUES</span>
-        <span className="hint">Shift-click a pad to overwrite</span>
-      </div>
-      <div className="hotcues">
-        {Array.from({ length: 8 }, (_, i) => (
-          <button
-            key={i}
-            disabled={!hasTrack}
-            className={hotCues[i] != null ? "set" : ""}
-            onClick={(e) => {
-              const next = { ...hotCues };
-              if (e.shiftKey) { next[i] = deck.position(); }
-              else if (next[i] != null) { deck.seek(next[i]); }
-              else { next[i] = deck.position(); }
-              setHotCues(next); rerender();
-            }}
-          >
-            {i + 1}{hotCues[i] != null ? ` ${hotCues[i].toFixed(1)}` : ""}
-          </button>
-        ))}
-      </div>
-      <div className="stems">
-        <span className="group-label">STEMS</span>
-        <button onClick={() => onSeparate(index)} disabled={!hasTrack || separating}>
-          {separating ? "Separating…" : stemNames.length ? "Reseparate" : "Separate stems"}
-        </button>
-        {stemNames.length > 0 ? (
-          <div className="stem-pads">
-            <button
-              className={!deck.activeStem ? "on" : ""}
-              onClick={() => { deck.setStem(null); onStem(null); rerender(); }}
-              title="Hear all stems"
-            >Full</button>
-            {stemNames.map((s) => (
-              <button
-                key={s}
-                className={deck.activeStem === s ? "on" : ""}
-                onClick={async () => { await deck.setStem(s); onStem(s); rerender(); }}
-                title={`Solo ${s}`}
-              >{s}</button>
-            ))}
-          </div>
-        ) : (
-          <span className="hint">Vocals, drums, bass, other — CPU, slow</span>
-        )}
-      </div>
-
-      {stemNames.length > 0 && (
-        <div className="stem-mixer">
-          {stemNames.map((name) => {
-            const value = stemMix?.[name] ?? 1;
-            return (
-              <div className="stem-row" key={name}>
-                <span className="stem-name">{name}</span>
-                <input
-                  type="range" min="0" max="1" step="0.01" value={value}
-                  aria-label={`${name} level`}
-                  onChange={(e) => { onStemVolume(name, parseFloat(e.target.value)); rerender(); }}
-                />
-                <span className="stem-val">{Math.round(value * 100)}</span>
-                <button
-                  className={value === 0 ? "on" : ""}
-                  onClick={() => { onStemVolume(name, value === 0 ? 1 : 0); rerender(); }}
-                  title={value === 0 ? "Unmute this stem" : "Mute this stem"}
-                >{value === 0 ? "MUTED" : "MUTE"}</button>
-              </div>
-            );
-          })}
-        </div>
-      )}
-    </div>
-  );
 }
 
 export default function App() {
@@ -606,6 +317,8 @@ export default function App() {
     }
     setExporting("");
   };
+
+  const discardRecording = () => { recBlobRef.current = null; setRecBlob(null); };
 
   const fmtClock = (s) => `${String(Math.floor(s / 60)).padStart(2, "0")}:${String(s % 60).padStart(2, "0")}`;
 
@@ -983,99 +696,31 @@ export default function App() {
       <section className="stage">
         {deckView(0)}
 
-        <section className="mixer">
-          <div className="mixer-head">
-            <strong>Mixer</strong>
-            <span className="hint">A / B blend</span>
-          </div>
-          <div className="mix-status">
-            <span className="badge key">A {keyA || "—"}</span>
-            <span className={`compat ${harmonicMix === null ? "" : harmonicMix ? "ok" : "bad"}`}>
-              {harmonicMix === null
-                ? "Load both decks"
-                : harmonicMix ? "Harmonic keys" : "Key clash"}
-            </span>
-            <span className="badge key">B {keyB || "—"}</span>
-          </div>
-          <label className="crossfader">
-            <span className="xf-head">
-              <b>A</b>
-              <span>{Math.round((1 - cross) * 100)}% / {Math.round(cross * 100)}%</span>
-              <b>B</b>
-            </span>
-            <input
-              type="range" min="0" max="1" step="0.01" value={cross}
-              disabled={!ready}
-              onChange={(e) => ready && applyCross(parseFloat(e.target.value))}
-            />
-          </label>
-          <div className="master">
-            <span className="group-label">OUTPUT</span>
-            <div className="meter-row"><span>MIX</span><div className="meter"><i /></div></div>
-            <div className="meter-row"><span>KICK</span><div className="meter"><i className="kick" /></div></div>
-            <label className="level">
-              <span>MASTER</span>
-              <input
-                type="range" min="0" max="1" step="0.01" value={masterVol}
-                disabled={!ready}
-                onChange={(e) => setMasterGain(parseFloat(e.target.value))}
-              />
-              <b>{Math.round(masterVol * 100)}%</b>
-            </label>
-          </div>
-          <div className="channel-levels">
-            <span className="group-label">CHANNEL LEVEL</span>
-            {[0, 1].map((i) => (
-              <label className="level" key={i}>
-                <span>{i === 0 ? "A" : "B"}</span>
-                <input
-                  type="range" min="0" max="1" step="0.01" value={deckGains[i]}
-                  disabled={!ready}
-                  onChange={(e) => setChannelGain(i, parseFloat(e.target.value))}
-                />
-                <b>{Math.round(deckGains[i] * 100)}%</b>
-              </label>
-            ))}
-          </div>
-          <div className="mixer-actions">
-            <button className={linked ? "on" : ""} onClick={() => setLinked(!linked)} disabled={!ready}>
-              LINK EQ + TEMPO
-            </button>
-            <button
-              className={recording ? "on rec" : ""}
-              onClick={toggleRecord}
-              disabled={!ready}
-              title="Record the master mix and download it"
-            >
-              {recording ? `STOP ${fmtClock(recSecs)}` : "REC"}
-            </button>
-          </div>
-          <span className="hint">
-            {linked
-              ? "One EQ and tempo control moves both decks"
-              : `Controls: deck ${activeDeck === 0 ? "A" : "B"}`}
-          </span>
-          <button className="primary automix" onClick={startAutoMix} disabled={!ready || autoMixing}>
-            {autoMixing ? "Mixing…" : "AUTOMIX · 8 BARS"}
-          </button>
-          {recBlob && (
-            <div className="rec-export">
-              <span className="group-label">Last take</span>
-              <button onClick={() => downloadRecording("wav")} disabled={!!exporting}>
-                {exporting === "wav" ? "Encoding WAV…" : "WAV"}
-              </button>
-              <button onClick={() => downloadRecording("mp3")} disabled={!!exporting}>
-                {exporting === "mp3" ? "Encoding MP3…" : "MP3"}
-              </button>
-              <button onClick={() => downloadRecording("webm")} disabled={!!exporting}>WebM</button>
-              <button
-                className="danger"
-                onClick={() => { recBlobRef.current = null; setRecBlob(null); }}
-                disabled={!!exporting}
-              >Discard</button>
-            </div>
-          )}
-        </section>
+        <MixerPanel
+          cross={cross}
+          ready={ready}
+          applyCross={applyCross}
+          keyA={keyA}
+          keyB={keyB}
+          harmonicMix={harmonicMix}
+          masterVol={masterVol}
+          setMasterGain={setMasterGain}
+          deckGains={deckGains}
+          setChannelGain={setChannelGain}
+          linked={linked}
+          setLinked={setLinked}
+          recording={recording}
+          recSecs={recSecs}
+          toggleRecord={toggleRecord}
+          fmtClock={fmtClock}
+          activeDeck={activeDeck}
+          autoMixing={autoMixing}
+          startAutoMix={startAutoMix}
+          recBlob={recBlob}
+          exporting={exporting}
+          downloadRecording={downloadRecording}
+          discardRecording={discardRecording}
+        />
 
         {deckView(1)}
       </section>

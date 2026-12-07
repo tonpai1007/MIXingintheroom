@@ -1,3 +1,4 @@
+import sqlite3
 import tempfile
 import unittest
 from pathlib import Path
@@ -66,6 +67,40 @@ class DbTests(unittest.TestCase):
         done = db.get_job("j1")
         self.assertEqual(done["status"], "done")
         self.assertEqual(done["result"]["stems"]["vocals"], "x")
+
+
+    def test_source_url_persists_and_is_searchable(self):
+        base = {"uploader": "u", "duration": 1.0, "file": "a.wav"}
+        db.upsert_track({**base, "id": "a", "title": "Alpha", "source_url": "http://x/1"})
+        self.assertEqual(db.get_track("a")["source_url"], "http://x/1")
+        self.assertEqual(db.find_by_source_url("http://x/1")["id"], "a")
+        db.upsert_track({**base, "id": "a", "title": "Alpha", "source_url": ""})
+        self.assertEqual(db.get_track("a")["source_url"], "http://x/1")
+        self.assertIsNone(db.find_by_source_url("http://missing"))
+
+    def test_find_missing_by_title_skips_tracks_with_audio(self):
+        self._track("a", "Alpha")
+        self._track("b", "Alpha")
+        self.assertEqual(db.find_missing_by_title("Alpha")["id"], "a")
+        (db.DB_PATH.parent / "a.wav").write_bytes(b"audio")
+        self.assertEqual(db.find_missing_by_title("Alpha")["id"], "b")
+        self.assertIsNone(db.find_missing_by_title("Other"))
+
+    def test_old_database_gains_source_url_column(self):
+        conn = sqlite3.connect(db.DB_PATH)
+        conn.execute(
+            "CREATE TABLE tracks (id TEXT PRIMARY KEY, title TEXT DEFAULT '', "
+            "bpm REAL, camelot TEXT DEFAULT '')"
+        )
+        conn.commit()
+        conn.close()
+        db.init()
+        conn = sqlite3.connect(db.DB_PATH)
+        try:
+            columns = {r[1] for r in conn.execute("PRAGMA table_info(tracks)")}
+        finally:
+            conn.close()
+        self.assertIn("source_url", columns)
 
 
 if __name__ == "__main__":

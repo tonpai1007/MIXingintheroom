@@ -172,7 +172,7 @@ def post_enrich(track_id: str):
     title = track.get("title") or ""
     artist = track.get("artist") or ""
     try:
-        found = metadata.search(title, artist)
+        found = metadata.search(title, artist, track.get("uploader") or "")
     except Exception as e:
         raise HTTPException(
             status_code=503,
