@@ -14,6 +14,7 @@ and sample two decks in the browser (Web Audio API).
   - `db.py` — SQLite library index + durable job table (queries by BPM/key)
   - `jobs.py` — single-worker background queue for heavy Demucs runs
   - `metadata.py` — MusicBrainz canonical metadata lookup
+  - `recover.py` — replay `sources.tsv` to restore missing audio
   - `main.py` — REST API + serves the built frontend
 - `frontend/` — React + Vite, Web Audio API engine (`src/engine.js`)
   - `src/export.js` — in-browser WAV (`wav-encoder`) and MP3 (`@breezystack/lamejs`) export
@@ -94,11 +95,11 @@ npm run dev      # http://localhost:5173 (proxies /api -> :8765)
 - **Record mix** — captures the master bus (MediaRecorder) and downloads the set as a `.webm` file.
 - **Per-deck FX** — a bipolar FILTER sweep (lowpass ↔ highpass, center = bypass, double-click to reset) and a feedback ECHO send, built from native Web Audio nodes.
 - **Butterchurn visuals** — MilkDrop presets rendered in WebGL, reacting to the master mix; toggle and cycle presets from the Visuals panel. Loaded lazily so it costs nothing until enabled.
-- **Session persistence** (localStorage): cues per track, deck assignments, crossfader, and stem selection are restored on reload.
+- **Session persistence**: cues per track, deck assignments, crossfader, and stem selection live in localStorage and are mirrored to SQLite via `/api/session`, so a lost browser profile can be recovered.
 - **SQLite library** — metadata is indexed in `library/dj.db`; `/api/tracks?q=&sort=bpm|key|recent` queries by BPM/key. The library panel adds search, sort, and BPM/Camelot badges.
 - **Background stem queue** — Demucs runs on a durable single-worker queue (no Redis needed). `POST /api/separate` returns a job; the UI polls `/api/jobs/{id}` and applies the manifest when done.
 - **MusicBrainz metadata** — the **MB** button canonicalizes a track's title/artist/album/year from MusicBrainz.
-- **Recovery manifest** — `library/sources.tsv` lists every track id, title and saved YouTube URL; it is rewritten after downloads and deletions. Wav files are disposable — paste a URL again to restore audio into the same row.
+- **Recovery manifest** — `library/sources.tsv` lists every track id, title and saved YouTube URL; it is rewritten after downloads and deletions. Run `cd backend && python recover.py` (add `--force` to re-download existing files) to restore missing audio into the same rows.
 - **WAV / MP3 export** — after recording, download the take as WAV (`wav-encoder`, MIT) or MP3 (`@breezystack/lamejs`, LGPL) in addition to WebM.
 - **Health pill** — the header shows backend reachability plus Node/ffmpeg availability from `/api/health`.
 - **Key-compatibility strip** — shows both decks' Camelot keys and whether the pair is harmonic (using the AutoMix rules).

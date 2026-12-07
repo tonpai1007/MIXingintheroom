@@ -35,6 +35,13 @@ class ApiRouteTests(unittest.TestCase):
             "duration": 10.0, "file": f"{track_id}.wav", "source_url": source_url,
         })
 
+    def test_session_state_roundtrip(self):
+        state = {"cuesByTrack": {"x": {"1": 1.5}}, "cross": 0.3}
+        written = self.client.post("/api/session", json=state)
+        self.assertEqual(written.status_code, 200)
+        self.assertEqual(written.json(), state)
+        self.assertEqual(self.client.get("/api/session").json(), state)
+
     def test_enrich_lookup_failure_becomes_503(self):
         track = {"id": "x", "title": "Song", "artist": ""}
         with mock.patch.object(library, "get_track", return_value=track), \

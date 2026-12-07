@@ -61,6 +61,16 @@ def get_tracks(q: str | None = None, sort: str = "title"):
     return library.list_tracks(q=q, sort=sort)
 
 
+@app.get("/api/session")
+def get_session():
+    return db.get_session()
+
+
+@app.post("/api/session")
+def post_session(body: dict[str, object]):
+    return db.save_session(body)
+
+
 @app.post("/api/download")
 def post_download(body: DownloadIn):
     existing = db.find_by_source_url(body.url)

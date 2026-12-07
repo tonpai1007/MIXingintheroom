@@ -115,5 +115,14 @@ class DbTests(unittest.TestCase):
         self.assertIn("http://x /y", text)
 
 
+    def test_session_state_roundtrip(self):
+        self.assertEqual(db.get_session(), {})
+        db.save_session({"cross": 0.5, "cuesByTrack": {"a": {"1": 1.2}}})
+        db.save_session({"cross": 0.8})
+        state = db.get_session()
+        self.assertEqual(state["cross"], 0.8)
+        self.assertEqual(state["cuesByTrack"], {"a": {"1": 1.2}})
+
+
 if __name__ == "__main__":
     unittest.main()

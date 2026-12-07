@@ -2,7 +2,7 @@ import React, { useEffect, useRef, useState, useCallback, useMemo } from "react"
 import { Deck, playSlice } from "./engine.js";
 import { AutoMix, isHarmonic } from "./automix.js";
 import { MidiManager, DEFAULT_MAP } from "./midi.js";
-import { loadState, patchState } from "./persistence.js";
+import { loadState, patchState, hydrateState } from "./persistence.js";
 import { Visuals } from "./visuals.js";
 import { startCyberTheme } from "./cyber.js";
 import LibraryPanel from "./components/LibraryPanel.jsx";
@@ -111,6 +111,7 @@ export default function App() {
   const [visualOn, setVisualOn] = useState(false);
   const [visualBusy, setVisualBusy] = useState(false);
   const [health, setHealth] = useState(null);
+  const [sessionReady, setSessionReady] = useState(false);
   const [search, setSearch] = useState("");
   const [sortBy, setSortBy] = useState("title");
 
@@ -144,6 +145,12 @@ export default function App() {
     const id = setInterval(ping, 15000);
     return () => { alive = false; clearInterval(id); };
   }, [refreshTracks]);
+
+  useEffect(() => {
+    let alive = true;
+    hydrateState().finally(() => { if (alive) setSessionReady(true); });
+    return () => { alive = false; };
+  }, []);
 
   const initAudio = () => {
     if (ctxRef.current) return;
@@ -358,7 +365,7 @@ export default function App() {
 
   // Restore a previous session once audio and the library are ready.
   useEffect(() => {
-    if (!ready || !tracks.length || restoredRef.current) return;
+    if (!ready || !tracks.length || !sessionReady || restoredRef.current) return;
     restoredRef.current = true;
     const s = loadState();
     if (s.cross != null) applyCross(s.cross, false);
@@ -371,7 +378,7 @@ export default function App() {
       const t = tracks.find((x) => x.id === id);
       if (t) loadTrack(t, i, true);
     });
-  }, [ready, tracks]);
+  }, [ready, tracks, sessionReady]);
 
   const loadTrack = async (track, deckIndex, restore = false) => {
     const deck = decksRef.current[deckIndex];

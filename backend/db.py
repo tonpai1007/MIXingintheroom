@@ -48,6 +48,10 @@ CREATE INDEX IF NOT EXISTS idx_tracks_bpm ON tracks(bpm);
 CREATE INDEX IF NOT EXISTS idx_tracks_camelot ON tracks(camelot);
 CREATE INDEX IF NOT EXISTS idx_jobs_status ON jobs(status);
 CREATE INDEX IF NOT EXISTS idx_jobs_track ON jobs(track_id, kind, status);
+CREATE TABLE IF NOT EXISTS session (
+  key TEXT PRIMARY KEY,
+  value TEXT NOT NULL
+);
 """
 
 _SORTS = {
@@ -220,6 +224,29 @@ def delete_track(track_id: str) -> None:
     with connect() as conn:
         conn.execute("DELETE FROM tracks WHERE id=?", (track_id,))
         conn.execute("DELETE FROM jobs WHERE track_id=?", (track_id,))
+
+
+def get_session() -> dict:
+    """Browser session state mirrored here so a lost profile isn't fatal."""
+    with connect() as conn:
+        rows = conn.execute("SELECT key, value FROM session").fetchall()
+    state = {}
+    for row in rows:
+        try:
+            state[row["key"]] = json.loads(row["value"])
+        except (ValueError, TypeError):
+            continue
+    return state
+
+
+def save_session(patch: dict) -> dict:
+    with connect() as conn:
+        conn.executemany(
+            "INSERT INTO session (key, value) VALUES (?, ?) "
+            "ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+            [(str(key), json.dumps(value)) for key, value in patch.items()],
+        )
+    return get_session()
 
 
 def write_source_manifest(path: Path | None = None) -> Path:
