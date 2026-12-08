@@ -8,7 +8,6 @@ export default function HarmonicPanel({
   wheelKey,
   setWheelKey,
   suggestions,
-  ready,
   loadTrack,
 }) {
   return (
@@ -44,8 +43,8 @@ export default function HarmonicPanel({
                 {bpmDelta != null ? <span className="badge">{Math.round(bpmDelta)} Δ</span> : null}
               </div>
               <div className="track-actions">
-                <button onClick={() => loadTrack(t, 0)} disabled={!ready || !t.size} aria-label={`Load ${t.title || t.id} to deck A`} title={!t.size ? "Audio file missing" : "Load to deck A"}>TO A</button>
-                <button onClick={() => loadTrack(t, 1)} disabled={!ready || !t.size} aria-label={`Load ${t.title || t.id} to deck B`} title={!t.size ? "Audio file missing" : "Load to deck B"}>TO B</button>
+                <button onClick={() => loadTrack(t, 0)} disabled={!t.size} aria-label={`Load ${t.title || t.id} to deck A`} title={!t.size ? "Audio file missing" : "Load to deck A"}>TO A</button>
+                <button onClick={() => loadTrack(t, 1)} disabled={!t.size} aria-label={`Load ${t.title || t.id} to deck B`} title={!t.size ? "Audio file missing" : "Load to deck B"}>TO B</button>
               </div>
             </div>
           ))}

@@ -101,8 +101,8 @@ export default function LibraryPanel({
                 {t.size ? <span className="badge" title={t.file ? `Local file: ${t.file}` : "Local file"}>{fmtSize(t.size)}</span> : null}
               </div>
               <div className="track-actions">
-                <button onClick={() => loadTrack(t, 0)} disabled={!ready || !t.size} aria-label={`Load ${t.title || t.id} to deck A`} title={!t.size ? "Audio file missing" : "Load to deck A"}>TO A</button>
-                <button onClick={() => loadTrack(t, 1)} disabled={!ready || !t.size} aria-label={`Load ${t.title || t.id} to deck B`} title={!t.size ? "Audio file missing" : "Load to deck B"}>TO B</button>
+                <button onClick={() => loadTrack(t, 0)} disabled={!t.size} aria-label={`Load ${t.title || t.id} to deck A`} title={!t.size ? "Audio file missing" : "Load to deck A"}>TO A</button>
+                <button onClick={() => loadTrack(t, 1)} disabled={!t.size} aria-label={`Load ${t.title || t.id} to deck B`} title={!t.size ? "Audio file missing" : "Load to deck B"}>TO B</button>
                 {!t.size ? (
                   t.source_url ? (
                     <button className="primary" onClick={() => redownloadTrack(t)} disabled={!!busy} aria-label={`Re-download ${t.title || t.id}`} title={`Re-download from ${t.source_url}`}>RE-DL</button>

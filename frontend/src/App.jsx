@@ -818,7 +818,6 @@ export default function App() {
         wheelKey={wheelKey}
         setWheelKey={setWheelKey}
         suggestions={suggestions}
-        ready={ready}
         loadTrack={loadTrack}
       />
 
