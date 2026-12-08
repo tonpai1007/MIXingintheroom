@@ -18,6 +18,7 @@ library/*.webm
 library/*.m4a
 library/*.mp3
 library/*.part
+library/stems/
 
 # OS / editor
 .DS_Store
