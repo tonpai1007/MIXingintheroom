@@ -27,7 +27,7 @@ and sample two decks in the browser (Web Audio API).
 ```powershell
 # Backend
 cd backend
-python -m pip install -r requirements.txt
+python -m pip install -r requirements.txt --index-url https://download.pytorch.org/whl/cpu
 
 # Frontend
 cd ../frontend
