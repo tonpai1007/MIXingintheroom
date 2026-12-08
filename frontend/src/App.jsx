@@ -187,6 +187,8 @@ export default function App() {
     const gL = ctx.createGain(), gR = ctx.createGain();
     gL.connect(master); gR.connect(master);
     const dL = new Deck(ctx, gL), dR = new Deck(ctx, gR);
+    // A track running out flips deck.playing; re-render so PLAY/PAUSE follows.
+    dL.onEnded = dR.onEnded = () => setDeckState((x) => x + 1);
     const sampler = ctx.createGain(); sampler.connect(master);
     // Record tap on the master bus.
     const recDest = ctx.createMediaStreamDestination();
@@ -234,9 +236,13 @@ export default function App() {
   useEffect(() => {
     const onKey = (e) => {
       if (e.key === "Escape") { setFocusMode(false); return; }
-      if (e.target.tagName === "INPUT") return;
+      const target = e.target;
+      // Never steal keys from controls that use them: typing fields, the sort
+      // select, and (for Space) anything Space would normally activate.
+      if (["INPUT", "SELECT", "TEXTAREA"].includes(target.tagName)) return;
       if (!decksRef.current) return;
       if (e.code === "Space") {
+        if (target.closest?.("button, a, summary, [role='button'], [role='tab'], [role='slider']")) return;
         e.preventDefault();
         decksRef.current[activeDeck].toggle();
         setDeckState((x) => x + 1);
@@ -346,7 +352,7 @@ export default function App() {
     if (!blob) return;
     const stamp = new Date().toISOString().replace(/[:.]/g, "-");
     if (format === "webm") {
-      downloadBlob(blob, `youtubedj-${stamp}.webm`);
+      downloadBlob(blob, `mixintheroom-${stamp}.webm`);
       return;
     }
     setExporting(format);
@@ -355,7 +361,7 @@ export default function App() {
     try {
       const { transcode } = await import("./export.js");
       const out = await transcode(blob, format);
-      downloadBlob(out, `youtubedj-${stamp}.${format}`);
+      downloadBlob(out, `mixintheroom-${stamp}.${format}`);
       setBusy(`Saved ${format.toUpperCase()}.`);
       setTimeout(() => setBusy(""), 2000);
     } catch (e) {
@@ -438,23 +444,28 @@ export default function App() {
       assigned[deckIndex] = track.id;
       patchState({ deckTracks: assigned });
 
-      api(`/analyze/${track.id}`).then((a) => {
-        deck.setAnalysis(a);
-        setAnalyses((s) => ({ ...s, [deckIndex]: a }));
+      // These finish later; by then the deck may hold a different track.
+      const stillLoaded = () => deck.trackId === track.id;
+
+      api(`/analyze/${track.id}`, { method: "POST" }).then((a) => {
         setTracks((ts) => ts.map((t) => t.id === track.id
           ? { ...t, bpm: a.bpm, key: a.key, camelot: a.camelot }
           : t));
+        if (!stillLoaded()) return;
+        deck.setAnalysis(a);
+        setAnalyses((s) => ({ ...s, [deckIndex]: a }));
         setDeckState((x) => x + 1);
+      }).catch((e) => setError(`Analysis failed for "${track.title || track.id}": ${e.message}`));
+      api(`/waveform/${track.id}`).then((w) => {
+        if (stillLoaded()) setWaves((s) => ({ ...s, [deckIndex]: w.waveform }));
       }).catch(() => {});
-      api(`/waveform/${track.id}`).then((w) =>
-        setWaves((s) => ({ ...s, [deckIndex]: w.waveform }))
-      ).catch(() => {});
 
       // Restore an isolated stem if one was saved for this track.
       const savedStem = (saved.stems || {})[track.id];
       if (savedStem) {
         api(`/separate/${track.id}`, { method: "POST" }).then(async (job) => {
           const manifest = await waitForJob(job.id);
+          if (!stillLoaded()) return;
           const names = await deck.loadStems(manifest);
           if (names.includes(savedStem)) await deck.setStem(savedStem);
           setStemNames((s) => s.map((x, i) => (i === deckIndex ? names : x)));
@@ -516,11 +527,12 @@ export default function App() {
     const trackId = deck?.trackId;
     if (!trackId) return;
     api(`/analyze/${trackId}`, { method: "POST" }).then((a) => {
-      deck.setAnalysis(a);
-      setAnalyses((s) => ({ ...s, [i]: a }));
       setTracks((ts) => ts.map((t) => t.id === trackId
         ? { ...t, bpm: a.bpm, key: a.key, camelot: a.camelot }
         : t));
+      if (deck.trackId !== trackId) return;
+      deck.setAnalysis(a);
+      setAnalyses((s) => ({ ...s, [i]: a }));
       setDeckState((x) => x + 1);
     }).catch((e) => setError(String(e)));
   };
@@ -539,12 +551,15 @@ export default function App() {
           ? "Separating stems (CPU) — this can take a few minutes…"
           : "Waiting for the separation worker…");
       });
-      const names = await deck.loadStems(manifest);
-      setStemNames((s) => s.map((x, j) => (j === i ? names : x)));
-      setStemMix((s) => s.map((x, j) => (j === i
-        ? Object.fromEntries(names.map((n) => [n, 1]))
-        : x)));
-      setDeckState((x) => x + 1);
+      // Separation is slow; only apply it if this track is still on the deck.
+      if (deck.trackId === trackId) {
+        const names = await deck.loadStems(manifest);
+        setStemNames((s) => s.map((x, j) => (j === i ? names : x)));
+        setStemMix((s) => s.map((x, j) => (j === i
+          ? Object.fromEntries(names.map((n) => [n, 1]))
+          : x)));
+        setDeckState((x) => x + 1);
+      }
     } catch (e) { setError(String(e)); }
     setSeparating((s) => s.map((x, j) => (j === i ? false : x)));
     setBusy("");
@@ -567,12 +582,23 @@ export default function App() {
     }
   };
 
-  const startAutoMix = () => {
+  const startAutoMix = async () => {
     // Transition from the currently-active (playing) deck to the other.
     const from = activeDeck;
-    const ok = automixRef.current.start(from, 8);
-    if (ok) setAutoMixing(true);
-    else setError("AutoMix needs a playing deck and a loaded other deck.");
+    setAutoMixing(true);
+    let ok = false;
+    try {
+      ok = await automixRef.current.start(from, 8);
+    } catch (e) {
+      setError(`AutoMix failed: ${e.message}`);
+      setAutoMixing(false);
+      return;
+    }
+    if (!ok) {
+      setAutoMixing(false);
+      setError("AutoMix needs a playing deck and a loaded other deck.");
+    }
+    setDeckState((x) => x + 1);
   };
 
   const connectMidi = async () => {
@@ -711,7 +737,7 @@ export default function App() {
       <div className="club-grid" aria-hidden="true" />
       <div className={`app ${focusMode ? "focus-mode" : ""}`}>
       <header>
-        <h1 data-text="YouTube DJ">YouTube DJ</h1>
+        <h1 data-text="MIXintheroom">MIXintheroom</h1>
         {!ready && <button className="primary" onClick={initAudio}>Enable Audio</button>}
         {ready && <span className="live-badge">Audio live</span>}
         <span className="hint">Only download audio you have rights to use.</span>

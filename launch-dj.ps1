@@ -1,4 +1,4 @@
-# Launch the YouTube DJ app from a desktop shortcut.
+# Launch the MIXintheroom app from a desktop shortcut.
 # Default: built app on :8765. -Dev: Vite dev server on :5173 with /api proxied.
 param([int]$Port = 8765, [switch]$Dev)
 

@@ -18,10 +18,12 @@ export class Deck {
     this.stems = null;       // { name: AudioBuffer } when separated
     this.activeStem = null;  // null = all stems audible
     this.loop = null;        // { start, end, beats } while looping
-    this.sources = [];       // active BufferSources (one per stem, or one mix)
+    this.voices = [];        // active voices: { start(offset), stop() }
     this.voiceGains = {};    // stem name -> GainNode, "mix" for the full buffer
     this.stemValues = {};    // stem name -> 0..1 mix level
-    this.keylockNodes = [];
+    this.stretchers = new Map(); // AudioBuffer -> key-lock worklet node holding its samples
+    this.generation = 0;     // bumped on every voice rebuild; stale "ended" events are ignored
+    this.onEnded = null;     // optional () => void, called when the track runs out
 
     // source -> [keylock] -> low -> mid -> high -> channel -> destination
     this.channel = ctx.createGain();
@@ -63,8 +65,12 @@ export class Deck {
 
   async load(url) {
     const res = await fetch(url);
+    if (!res.ok) throw new Error(`Audio file unavailable (${res.status})`);
     const arr = await res.arrayBuffer();
-    this.buffer = await this.ctx.decodeAudioData(arr);
+    const buffer = await this.ctx.decodeAudioData(arr);
+    this.pause();
+    this._disposeStretchers();
+    this.buffer = buffer;
     this.duration = this.buffer.duration;
     this.offset = 0;
     this.loop = null;
@@ -79,21 +85,22 @@ export class Deck {
     const loaded = await Promise.all(
       entries.map(async ([name, url]) => {
         const res = await fetch(url);
+        if (!res.ok) throw new Error(`Stem "${name}" unavailable (${res.status})`);
         const buf = await this.ctx.decodeAudioData(await res.arrayBuffer());
         return [name, buf];
       })
     );
+    const wasPlaying = this.playing;
+    const pos = this.position();
+    this.pause();
+    this._disposeStretchers();
     this.stems = Object.fromEntries(loaded);
     this.stemValues = {};
     for (const name of Object.keys(this.stems)) this.stemValues[name] = 1;
     this.activeStem = null;
     // If separation finished during playback, switch to the stem voices now.
-    if (this.playing) {
-      const pos = this.position();
-      this.pause();
-      this.offset = pos;
-      this.play();
-    }
+    this.offset = pos;
+    if (wasPlaying) this.play();
     return Object.keys(this.stems);
   }
 
@@ -110,11 +117,37 @@ export class Deck {
     return this.buffer;
   }
 
-  _buildChain() {
-    for (const node of this.keylockNodes) {
+  // One key-lock node per buffer. It owns a copy of the samples (the worklet
+  // reads the track itself so it can run faster or slower than real time), so
+  // it is created once and reused across play/seek/tempo changes.
+  _stretcher(buffer) {
+    let node = this.stretchers.get(buffer);
+    if (!node) {
+      node = new AudioWorkletNode(this.ctx, "keylock-processor", {
+        numberOfInputs: 0, numberOfOutputs: 1, outputChannelCount: [1],
+      });
+      const data = buffer.getChannelData(0).slice();
+      node.port.postMessage({ type: "load", data }, [data.buffer]);
+      this.stretchers.set(buffer, node);
+    }
+    return node;
+  }
+
+  _disposeStretchers() {
+    for (const node of this.stretchers.values()) {
+      node.port.onmessage = null;
+      node.port.postMessage({ type: "dispose" });
       try { node.disconnect(); } catch {}
     }
-    this.keylockNodes = [];
+    this.stretchers.clear();
+  }
+
+  _handleEnded(generation) {
+    if (generation !== this.generation || !this.playing || this.loop) return;
+    this._teardownVoices();
+    this.playing = false;
+    this.offset = 0;
+    this.onEnded?.();
   }
 
   async setKeyLock(on) {
@@ -123,12 +156,12 @@ export class Deck {
     const pos = this.position();
     const wasPlaying = this.playing;
     this.pause();
-    this._buildChain();
     if (on) {
       const ok = await this._ensureWorklet();
       this.keylockReady = ok;
       if (!ok) this.keyLock = false; // graceful fallback
     }
+    if (!this.keyLock) this._disposeStretchers(); // free the sample copies
     this.offset = pos;
     if (wasPlaying) this.play();
     return this.keyLock;
@@ -136,7 +169,33 @@ export class Deck {
 
   // Build one source voice for a buffer. Stems each get their own gain so the
   // mix can be balanced live; the full mix uses a single voice named "mix".
-  _makeVoice(buffer, name) {
+  _makeVoice(buffer, name, generation) {
+    const gain = this.ctx.createGain();
+    gain.gain.value = name ? (this.stemValues[name] ?? 1) : 1;
+    gain.connect(this.low);
+    this.voiceGains[name || "mix"] = gain;
+    const isFirst = this.voices.length === 0;
+    const onEnded = isFirst ? () => this._handleEnded(generation) : null;
+
+    // With key-lock the worklet plays the buffer itself at `rate` x real time
+    // without shifting pitch; otherwise a BufferSource is simply resampled.
+    if (this.keyLock && this.keylockReady) {
+      const node = this._stretcher(buffer);
+      node.parameters.get("tempo").value = this.rate;
+      node.port.onmessage = onEnded && ((e) => { if (e.data?.type === "ended") onEnded(); });
+      node.connect(gain);
+      const loop = this.loop ? { start: this.loop.start, end: this.loop.end } : null;
+      this.voices.push({
+        start: (offset) => node.port.postMessage({ type: "play", offset, loop }),
+        stop: () => {
+          node.port.onmessage = null;
+          node.port.postMessage({ type: "stop" });
+          try { node.disconnect(); } catch {}
+        },
+      });
+      return;
+    }
+
     const src = this.ctx.createBufferSource();
     src.buffer = buffer;
     if (this.loop) {
@@ -144,32 +203,23 @@ export class Deck {
       src.loopStart = this.loop.start;
       src.loopEnd = this.loop.end;
     }
-    // With key-lock, the source plays at 1.0 and the worklet stretches tempo.
-    const stretch = this.keyLock && this.keylockReady;
-    src.playbackRate.value = stretch ? 1 : this.rate;
-    let head = src;
-    if (stretch) {
-      const node = new AudioWorkletNode(this.ctx, "keylock-processor");
-      node.parameters.get("tempo").value = this.rate;
-      src.connect(node);
-      this.keylockNodes.push(node);
-      head = node;
-    }
-    const gain = this.ctx.createGain();
-    gain.gain.value = name ? (this.stemValues[name] ?? 1) : 1;
-    head.connect(gain).connect(this.low);
-    this.voiceGains[name || "mix"] = gain;
-    this.sources.push(src);
-    return src;
+    src.playbackRate.value = this.rate;
+    src.onended = onEnded;
+    src.connect(gain);
+    this.voices.push({
+      start: (offset) => src.start(0, offset),
+      stop: () => {
+        src.onended = null;
+        try { src.stop(); } catch {}
+        try { src.disconnect(); } catch {}
+      },
+    });
   }
 
   _teardownVoices() {
-    for (const src of this.sources) {
-      try { src.stop(); } catch {}
-      try { src.disconnect(); } catch {}
-    }
-    this.sources = [];
-    this._buildChain();
+    this.generation++;
+    for (const voice of this.voices) voice.stop();
+    this.voices = [];
     for (const gain of Object.values(this.voiceGains)) {
       try { gain.disconnect(); } catch {}
     }
@@ -182,15 +232,16 @@ export class Deck {
     if (!hasStems && !this.buffer) return;
     if (this.offset >= this.duration) this.offset = 0;
     this._teardownVoices();
+    const generation = this.generation;
     if (hasStems) {
       for (const [name, buffer] of Object.entries(this.stems)) {
-        this._makeVoice(buffer, name);
+        this._makeVoice(buffer, name, generation);
       }
     } else {
-      this._makeVoice(this._activeBuffer(), null);
+      this._makeVoice(this._activeBuffer(), null, generation);
     }
     this.startedAt = this.ctx.currentTime;
-    for (const src of this.sources) src.start(0, this.offset);
+    for (const voice of this.voices) voice.start(this.offset);
     this.playing = true;
   }
 

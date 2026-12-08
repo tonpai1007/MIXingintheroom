@@ -1,6 +1,8 @@
 import React, { useEffect, useRef } from "react";
 
-export default function Waveform({ peaks, position, duration, beats, onSeek }) {
+const clock = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
+
+export default function Waveform({ peaks, position, duration, beats, onSeek, label = "Track position", disabled = false }) {
   const ref = useRef(null);
   useEffect(() => {
     const c = ref.current;
@@ -38,9 +40,29 @@ export default function Waveform({ peaks, position, duration, beats, onSeek }) {
     <canvas
       ref={ref}
       className="waveform"
+      role="slider"
+      tabIndex={disabled ? -1 : 0}
+      aria-label={label}
+      aria-disabled={disabled || undefined}
+      aria-valuemin={0}
+      aria-valuemax={Math.round(duration)}
+      aria-valuenow={Math.round(position)}
+      aria-valuetext={`${clock(position)} of ${clock(duration)}`}
       onClick={(e) => {
+        if (disabled) return;
         const r = e.currentTarget.getBoundingClientRect();
         onSeek(((e.clientX - r.left) / r.width) * duration);
+      }}
+      onKeyDown={(e) => {
+        if (disabled) return;
+        const step = e.shiftKey ? 30 : 5;
+        let target = null;
+        if (e.key === "ArrowRight" || e.key === "ArrowUp") target = position + step;
+        else if (e.key === "ArrowLeft" || e.key === "ArrowDown") target = position - step;
+        else if (e.key === "Home") target = 0;
+        if (target == null) return;
+        e.preventDefault();
+        onSeek(Math.max(0, Math.min(duration, target)));
       }}
     />
   );

@@ -13,7 +13,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
-USER_AGENT = "YouTubeDJ/1.0 ( local personal DJ app )"
+USER_AGENT = "MIXintheroom/1.0 ( local personal DJ app )"
 _ENDPOINT = "https://musicbrainz.org/ws/2/recording/"
 
 _NOISE = re.compile(

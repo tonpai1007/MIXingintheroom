@@ -6,6 +6,7 @@ analysis cache stay on disk.
 import json
 import re
 import subprocess
+import sys
 import uuid
 from pathlib import Path
 
@@ -34,12 +35,40 @@ def download(url: str, track_id: str | None = None) -> dict:
         raise DownloadError("URL must start with http(s)://")
 
     track_id = track_id or uuid.uuid4().hex[:12]
-    out_template = str(LIBRARY / f"{track_id}.%(ext)s")
     wav_path = LIBRARY / f"{track_id}.wav"
 
+    # Everything is written under a unique scratch prefix and only moved onto
+    # `<id>.wav` once conversion succeeded, so an existing wav for this id is
+    # never read as the "download" and never lost to a failed attempt.
+    scratch = f"{track_id}.dl-{uuid.uuid4().hex[:8]}"
+    out_template = str(LIBRARY / f"{scratch}.%(ext)s")
+    converted = LIBRARY / f"{scratch}.converted.wav"
+
+    try:
+        meta = _fetch_and_convert(url, scratch, out_template, converted)
+        converted.replace(wav_path)
+    finally:
+        for leftover in LIBRARY.glob(f"{scratch}.*"):
+            leftover.unlink(missing_ok=True)
+
+    return {
+        "id": track_id,
+        "title": meta.get("title", "Unknown"),
+        "uploader": meta.get("uploader", ""),
+        "artist": meta.get("artist") or meta.get("creator") or "",
+        "album": meta.get("album", ""),
+        "year": str(meta.get("release_year") or ""),
+        "duration": float(meta.get("duration") or 0),
+        "file": wav_path.name,
+        "source_url": url,
+    }
+
+
+def _fetch_and_convert(url: str, scratch: str, out_template: str, converted: Path) -> dict:
+    """Download `url` under the scratch prefix, write `converted`, return yt-dlp metadata."""
     # Step 1: download best audio and write metadata json (no postprocessing).
     cmd = [
-        "python", "-m", "yt_dlp",
+        sys.executable, "-m", "yt_dlp",
         "--no-update", "--no-playlist",
         "-f", "bestaudio/best",
         "--write-info-json",
@@ -55,43 +84,31 @@ def download(url: str, track_id: str | None = None) -> dict:
     if proc.returncode != 0:
         raise DownloadError(proc.stderr.strip()[-500:] or "yt-dlp failed")
 
-    # Find the downloaded media file (any ext) for this id.
-    media = next((f for f in LIBRARY.glob(f"{track_id}.*")
-                  if f.suffix not in (".json", ".part")), None)
+    media = next((f for f in LIBRARY.glob(f"{scratch}.*")
+                  if f.suffix not in (".json", ".part") and f != converted), None)
     if media is None:
         raise DownloadError("Download produced no file")
 
-    # Read metadata from the info json.
-    info_path = LIBRARY / f"{track_id}.info.json"
+    info_path = LIBRARY / f"{scratch}.info.json"
     meta = {}
     if info_path.exists():
         try:
             meta = json.loads(info_path.read_text(encoding="utf-8"))
         except (json.JSONDecodeError, OSError):
             meta = {}
-        info_path.unlink(missing_ok=True)
 
     # Step 2: convert to mono 44.1k wav with ffmpeg.
-    conv = subprocess.run(
-        [FFMPEG, "-y", "-loglevel", "error", "-i", str(media),
-         "-ac", "1", "-ar", "44100", str(wav_path)],
-        capture_output=True, text=True, timeout=300,
-    )
-    media.unlink(missing_ok=True)
-    if conv.returncode != 0 or not wav_path.exists():
+    try:
+        conv = subprocess.run(
+            [FFMPEG, "-y", "-loglevel", "error", "-i", str(media),
+             "-ac", "1", "-ar", "44100", str(converted)],
+            capture_output=True, text=True, timeout=300,
+        )
+    except subprocess.TimeoutExpired as e:
+        raise DownloadError("Audio conversion timed out") from e
+    if conv.returncode != 0 or not converted.exists():
         raise DownloadError(conv.stderr.strip()[-500:] or "ffmpeg conversion failed")
-
-    return {
-        "id": track_id,
-        "title": meta.get("title", "Unknown"),
-        "uploader": meta.get("uploader", ""),
-        "artist": meta.get("artist") or meta.get("creator") or "",
-        "album": meta.get("album", ""),
-        "year": str(meta.get("release_year") or ""),
-        "duration": float(meta.get("duration") or 0),
-        "file": wav_path.name,
-        "source_url": url,
-    }
+    return meta
 
 
 def track_path(track_id: str) -> Path:

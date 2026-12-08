@@ -49,6 +49,7 @@ export default function CamelotWheel({ current, selected, bpm, onPick }) {
             role="button"
             tabIndex={0}
             aria-label={`Mix in ${code}`}
+            aria-pressed={selected === code}
             onClick={() => onPick?.(code)}
             onKeyDown={(e) => {
               if (e.key === "Enter" || e.key === " ") {
@@ -59,7 +60,7 @@ export default function CamelotWheel({ current, selected, bpm, onPick }) {
           >
             <title>{code}</title>
           </path>
-          <text x={lx} y={ly} className="cw-label" textAnchor="middle" dominantBaseline="middle">
+          <text x={lx} y={ly} aria-hidden="true" className="cw-label" textAnchor="middle" dominantBaseline="middle">
             {code}
           </text>
         </g>
@@ -71,7 +72,7 @@ export default function CamelotWheel({ current, selected, bpm, onPick }) {
     <svg
       className="camelot-wheel"
       viewBox="0 0 200 200"
-      role="img"
+      role="group"
       aria-label={target ? `Camelot wheel, selected ${target}` : "Camelot wheel"}
     >
       {wedges}

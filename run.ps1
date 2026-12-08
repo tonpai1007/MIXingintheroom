@@ -1,4 +1,4 @@
-# Start the YouTube DJ backend (which also serves the built frontend).
+# Start the MIXintheroom backend (which also serves the built frontend).
 # Usage:
 #   .\run.ps1            # serve existing frontend/dist
 #   .\run.ps1 -Build     # rebuild the frontend first

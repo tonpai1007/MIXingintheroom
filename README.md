@@ -1,4 +1,4 @@
-# YouTube DJ
+# MIXintheroom
 
 A djay-style web DJ app that pulls audio from YouTube (via yt-dlp), analyzes it
 (BPM / key / beat grid via librosa), and lets you mix, beat-match, loop, hot-cue,
@@ -51,7 +51,7 @@ python -m uvicorn main:app --host 127.0.0.1 --port 8765
 # Open http://127.0.0.1:8765
 ```
 
-The single **YouTube DJ** shortcut on the Desktop runs `launch-dj.ps1 -Dev`: it starts the backend hidden if needed, starts the Vite dev server on `:5173` if needed, then opens the app in the default browser. Both servers can be started independently with `launch-dj.ps1` (built app on `:8765`) if you don't want hot reload.
+The single **MIXintheroom** shortcut on the Desktop runs `launch-dj.ps1 -Dev`: it starts the backend hidden if needed, starts the Vite dev server on `:5173` if needed, then opens the app in the default browser. Both servers can be started independently with `launch-dj.ps1` (built app on `:8765`) if you don't want hot reload.
 
 ## Test
 

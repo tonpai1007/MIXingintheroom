@@ -1,10 +1,10 @@
-"""FastAPI backend for the djay-style YouTube DJ web app."""
+"""FastAPI backend for the MIXintheroom DJ web app."""
 import mimetypes
 import shutil
+from contextlib import asynccontextmanager
 from pathlib import Path
 
 from fastapi import FastAPI, HTTPException
-from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
@@ -19,14 +19,21 @@ import stems
 
 mimetypes.add_type("font/woff2", ".woff2")
 
-app = FastAPI(title="YouTube DJ Backend")
-app.add_middleware(
-    CORSMiddleware, allow_origins=["*"], allow_methods=["*"], allow_headers=["*"],
-)
-
 # Heavy jobs run on the queue worker (one at a time); see jobs.py.
 jobs.register("separate", stems.separate)
-jobs.start()
+
+
+@asynccontextmanager
+async def lifespan(_app):
+    # Started with the server, not at import, so importing this module (tests,
+    # tooling) never touches the library database or spawns a thread.
+    jobs.start()
+    yield
+
+
+# No CORS middleware on purpose: the frontend is same-origin (built app) or
+# proxied by Vite (dev), and other websites must not be able to call this API.
+app = FastAPI(title="MIXintheroom Backend", lifespan=lifespan)
 
 
 @app.middleware("http")
